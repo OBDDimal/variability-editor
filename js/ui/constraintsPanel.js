@@ -1,6 +1,7 @@
 import panelHtml from './constraintsPanel.html?raw';
 import { fromHtml } from './template.js';
 import { boxStyle } from './boxStyle.js';
+import { fillSelect } from './form.js';
 import { constraintLabel, featureNamesIn } from '../model/constraints.js';
 import { constraintMetrics, formatConstraint } from '../model/constraintFormat.js';
 
@@ -27,6 +28,7 @@ const FIXED_COLUMNS_WIDTH = 48 + 3 * 72 + 32; // px taken by the numeric columns
 //   onContextMenu(event, constraint)      right click on a row
 export class ConstraintsPanel {
   constructor(container, { onHover, onLeave, onContextMenu }) {
+    this.abort = new AbortController();
     this.handlers = { onHover, onLeave, onContextMenu };
     this.rows = [];
     this.visible = null; // Set of visible feature names, or null when unknown
@@ -40,12 +42,7 @@ export class ConstraintsPanel {
     this.element.id = 'fme-constraints-panel';
     this.element.className = 'fme-constraints-panel';
     this.element.append(fromHtml(panelHtml));
-    this.element.querySelector('.fme-constraints-filter').append(...FILTERS.map(({ id, label }) => {
-      const option = document.createElement('option');
-      option.value = id;
-      option.textContent = label;
-      return option;
-    }));
+    fillSelect(this.element.querySelector('.fme-constraints-filter'), FILTERS);
     this.element.querySelector('thead tr').append(...COLUMNS.map(column => {
       const th = document.createElement('th');
       th.dataset.key = column.key;
@@ -65,7 +62,8 @@ export class ConstraintsPanel {
     this.charWidth = null;
     this.enableResizing();
     this.bindToolbar();
-    new ResizeObserver(() => { if (this.wrap) this.renderBody(); }).observe(this.scroll);
+    this.resizeObserver = new ResizeObserver(() => { if (this.wrap) this.renderBody(); });
+    this.resizeObserver.observe(this.scroll);
   }
 
   // The container gets the height as a CSS variable, so what sits above the panel
@@ -75,8 +73,15 @@ export class ConstraintsPanel {
     this.containerBox.set({ '--fme-panel-height': `${this.element.offsetHeight}px` }); // includes the border
   }
 
+  destroy() {
+    this.abort.abort();
+    this.resizeObserver.disconnect();
+    this.element.remove();
+  }
+
   enableResizing() {
     const panel = this.element;
+    const { signal } = this.abort;
     let isResizing = false, startY = 0, startHeight = 0;
     panel.querySelector('.fme-constraints-resize').addEventListener('mousedown', e => {
       isResizing = true;
@@ -89,11 +94,11 @@ export class ConstraintsPanel {
       if (!isResizing) return;
       const height = startHeight + startY - e.clientY;
       this.setHeight(Math.max(90, Math.min(height, window.innerHeight * 0.7)));
-    });
+    }, { signal });
     document.addEventListener('mouseup', () => {
       isResizing = false;
       document.body.classList.remove('fme-cursor-ns-resize');
-    });
+    }, { signal });
   }
 
   bindToolbar() {

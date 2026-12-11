@@ -1,6 +1,6 @@
 {
-  "name": "feature-model-editor-v2",
-  "version": "1.0.0",
+  "name": "variability-dev-editor",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

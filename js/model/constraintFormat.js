@@ -66,6 +66,12 @@ function parse(tokens) {
   return tree;
 }
 
+// Syntax tree of a constraint string; throws on malformed input.
+// Nodes: { name } | { not } | { paren } | { op, operands } with op one of <=> => | &
+export function parseConstraint(source) {
+  return parse(tokenize(source));
+}
+
 function flat(node) {
   if (node.name !== undefined) return node.name;
   if (node.not) return '!' + flat(node.not);
@@ -146,7 +152,7 @@ const DEFAULT_DEPTH_LIMIT = 3;
 // Breaks happen where a line would exceed `maxChars` and where operators nest deeper than `depthLimit`.
 export function formatConstraint(constraint, maxChars, { depthLimit = DEFAULT_DEPTH_LIMIT } = {}) {
   try {
-    return layout(parse(tokenize(constraint)), maxChars, depthLimit);
+    return layout(parseConstraint(constraint), maxChars, depthLimit);
   } catch {
     return wrapWords(constraint.replace(/'([^']+)'/g, '$1'), maxChars);
   }
@@ -155,7 +161,7 @@ export function formatConstraint(constraint, maxChars, { depthLimit = DEFAULT_DE
 // { size: operators + operands, features: distinct feature count, depth: operator nesting }
 export function constraintMetrics(constraint) {
   try {
-    const tree = parse(tokenize(constraint));
+    const tree = parseConstraint(constraint);
     return { size: termCount(tree), features: featuresOf(tree).size, depth: nestingDepth(tree) };
   } catch {
     const features = new Set(Array.from(constraint.matchAll(/'([^']+)'/g), m => m[1]));

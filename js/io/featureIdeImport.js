@@ -1,4 +1,4 @@
-// FeatureIDE model.xml -> internal model ({ features, constraints }).
+// FeatureIDE model.xml -> internal model ({ features, constraints, meta }).
 //
 // Element tags in <struct> describe the feature's own child relation:
 // <and>, <or>, <alt> are features with children, <feature> is a leaf.
@@ -14,7 +14,9 @@ export function parseFeatureIDE(xmlText) {
   if (!structRoot) throw new Error('Model has no <struct> element.');
   const features = parseStruct(structRoot, 'and');
   features.type = 'mandatory';
-  return { features, constraints: parseConstraints(xml) };
+  // FeatureIDE keeps free text about a model as lines in <comments>
+  const description = Array.from(xml.querySelectorAll('featureModel > comments > c')).map(c => c.textContent).join('\n');
+  return { features, constraints: parseConstraints(xml), meta: { description } };
 }
 
 function featureType(el, parentTag) {

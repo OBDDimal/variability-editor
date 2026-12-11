@@ -1,4 +1,4 @@
-export const RECT_WIDTH = 100;
+const RECT_WIDTH = 100;
 export const RECT_HEIGHT = 30;
 const TEXT_PADDING = 24;
 // Size factor of pinned-highlighted features. Must match `.fme-pinned > .fme-node-body`
@@ -6,6 +6,10 @@ const TEXT_PADDING = 24;
 export const HIGHLIGHT_SCALE = 1.5;
 
 export const isIndicator = d => !!d.data.indicator;
+
+// Top and bottom edge of a laid-out node (the box grows about its centre when highlighted)
+export const topOf = d => d.y - RECT_HEIGHT * d.scale / 2;
+export const bottomOf = d => d.y + RECT_HEIGHT * d.scale / 2;
 
 // Shortens names that are mostly digits/symbols (ids, hashes)
 export function displayText(name) {
@@ -16,15 +20,14 @@ export function displayText(name) {
 
 // Positions the nodes of a d3 hierarchy of view nodes (see viewTree.js).
 // Sets on every node: x, y (centre), width (box width), scale (drawing size
-// factor, from `scaleOf(viewNode)`), extent (size along the sibling axis, scaled)
+// factor, from `scaleOf(viewNode)`), extent (width along the level, scaled)
 // and label (text shown).
 //
 // Tidy-tree layout with variable node sizes, in linear time per subtree merge:
 // every subtree is summarized by its contour (leftmost and rightmost edge per
 // level). Subtrees are placed left to right as close as the contours allow,
-// and a parent is centred over its children. Layout runs vertically;
-// horizontal swaps the axes at the end.
-export function computeLayout(root, { direction, levelDistance, siblingDistance, measureText, scaleOf = () => 1 }) {
+// and a parent is centred over its children.
+export function computeLayout(root, { levelDistance, siblingDistance, measureText, scaleOf = () => 1 }) {
   root.each(d => {
     if (isIndicator(d)) {
       d.width = RECT_HEIGHT;
@@ -34,22 +37,24 @@ export function computeLayout(root, { direction, levelDistance, siblingDistance,
       d.width = Math.max(RECT_WIDTH, measureText(d.label) + TEXT_PADDING);
     }
     d.scale = scaleOf(d.data);
-    d.extent = (direction === 'v' ? d.width : RECT_HEIGHT) * d.scale;
+    d.extent = d.width * d.scale;
   });
 
   // Minimum space between two neighbouring nodes of one level. `depth` is
   // relative to the merged siblings: 0 means the siblings themselves.
-  const gap = (leftIsIndicator, rightIsIndicator, depth) => {
+  // An indicator sits close to its neighbour, unless that one is drawn enlarged.
+  const gap = (leftKind, rightKind, depth) => {
     if (depth > 0) return 1.5 * siblingDistance;
-    return leftIsIndicator || rightIsIndicator ? 0.25 * siblingDistance : siblingDistance;
+    const tight = (leftKind === 'indicator' && rightKind !== 'enlarged') || (rightKind === 'indicator' && leftKind !== 'enlarged');
+    return tight ? 0.25 * siblingDistance : siblingDistance;
   };
 
   // Sets `rel` (offset of a node from its parent's centre) for all descendants
   // and returns the contour of the subtree, relative to its own centre.
   function place(node) {
     const half = node.extent / 2;
-    const indicator = isIndicator(node);
-    if (!node.children) return { left: [-half], right: [half], leftInd: [indicator], rightInd: [indicator] };
+    const kind = isIndicator(node) ? 'indicator' : node.scale > 1 ? 'enlarged' : 'plain';
+    if (!node.children) return { left: [-half], right: [half], leftKind: [kind], rightKind: [kind] };
 
     const kids = node.children;
     const offsets = [0];
@@ -59,18 +64,18 @@ export function computeLayout(root, { direction, levelDistance, siblingDistance,
       const shared = Math.min(acc.right.length, c.left.length);
       let shift = -Infinity;
       for (let depth = 0; depth < shared; depth++) {
-        shift = Math.max(shift, acc.right[depth] - c.left[depth] + gap(acc.rightInd[depth], c.leftInd[depth], depth));
+        shift = Math.max(shift, acc.right[depth] - c.left[depth] + gap(acc.rightKind[depth], c.leftKind[depth], depth));
       }
       offsets.push(shift);
       for (let depth = 0; depth < c.left.length; depth++) {
         if (depth < acc.right.length) {
           acc.right[depth] = c.right[depth] + shift;
-          acc.rightInd[depth] = c.rightInd[depth];
+          acc.rightKind[depth] = c.rightKind[depth];
         } else {
           acc.left.push(c.left[depth] + shift);
-          acc.leftInd.push(c.leftInd[depth]);
+          acc.leftKind.push(c.leftKind[depth]);
           acc.right.push(c.right[depth] + shift);
-          acc.rightInd.push(c.rightInd[depth]);
+          acc.rightKind.push(c.rightKind[depth]);
         }
       }
     }
@@ -79,31 +84,15 @@ export function computeLayout(root, { direction, levelDistance, siblingDistance,
     return {
       left: [-half, ...acc.left.map(x => x - center)],
       right: [half, ...acc.right.map(x => x - center)],
-      leftInd: [indicator, ...acc.leftInd],
-      rightInd: [indicator, ...acc.rightInd]
+      leftKind: [kind, ...acc.leftKind],
+      rightKind: [kind, ...acc.rightKind]
     };
   }
   place(root);
 
-  const levelY = direction === 'h' ? levelPositionsByWidth(root, levelDistance) : null;
   root.x = 0;
   root.each(d => {
     if (d.parent) d.x = d.parent.x + d.rel;
-    d.y = levelY ? levelY[d.depth] : d.depth * (RECT_HEIGHT + levelDistance);
+    d.y = d.depth * (RECT_HEIGHT + levelDistance);
   });
-  if (direction === 'h') root.each(d => { [d.x, d.y] = [d.y, d.x]; });
 }
-
-// Horizontal: a level is as wide as its widest node. Root centre at 0.
-function levelPositionsByWidth(root, levelDistance) {
-  const widest = [];
-  root.each(d => { widest[d.depth] = Math.max(widest[d.depth] ?? 0, d.width * d.scale); });
-  const centers = [];
-  let offset = 0;
-  widest.forEach((w, depth) => {
-    centers[depth] = offset + w / 2;
-    offset += w + levelDistance;
-  });
-  return centers.map(c => c - centers[0]);
-}
-

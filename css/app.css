@@ -1,0 +1,235 @@
+/* Application shell: menu bar, buttons, modal dialogs, landing page */
+
+.fme-menubar {
+  display: flex;
+  align-items: stretch;
+  flex: none;
+  height: 30px;
+  padding: 0 4px;
+  background: #f5f7fa;
+  border-bottom: 1px solid #b0bec5;
+  font: 13px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+}
+.fme-menubar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-left: auto;
+  padding: 0 12px;
+  color: #607d8b;
+  white-space: nowrap;
+}
+.fme-menubar-domain {
+  color: #222;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+  font-weight: 700;
+}
+.fme-menubar-title {
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: #222;
+  font: inherit;
+  cursor: default;
+}
+.fme-menubar-title:hover,
+.fme-menubar-title.fme-menubar-open {
+  background: #dfe7f1;
+}
+.fme-menubar-title:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: -2px;
+}
+
+/* Buttons */
+.fme-button {
+  padding: 6px 14px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+  font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif;
+  cursor: pointer;
+}
+.fme-button:hover { background: #eef3f8; }
+.fme-button-primary {
+  background: #1976d2;
+  border-color: #1976d2;
+  color: #fff;
+}
+.fme-button-primary:hover { background: #1565c0; }
+
+/* Modal dialogs */
+.fme-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgba(40, 50, 60, 0.35);
+}
+.fme-modal {
+  width: min(480px, calc(100vw - 32px));
+  padding: 20px 24px;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #222;
+}
+.fme-modal-title { margin: 0 0 14px; font-size: 17px; }
+.fme-modal-body p { margin: 0; }
+.fme-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* Import dialog */
+.fme-import {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fme-import label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.fme-import input,
+.fme-import select {
+  padding: 6px 8px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.fme-import-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.fme-import-filename { color: #607d8b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fme-dialog-error {
+  min-height: 1.4em;
+  margin: 0;
+  color: #d32f2f;
+  font-size: 13px;
+}
+
+/* Landing page: grays out the workspace while no model is open */
+.fme-landing {
+  position: absolute;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10vh;
+  background: rgba(120, 130, 140, 0.35);
+  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.fme-landing-card {
+  width: min(520px, calc(100vw - 32px));
+  padding: 24px 28px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  color: #222;
+}
+.fme-landing-card h1 { margin: 0 0 12px; font-size: 22px; }
+.fme-landing-card h2 { margin: 20px 0 6px; font-size: 13px; color: #607d8b; font-weight: 600; text-transform: uppercase; }
+.fme-landing-error { min-height: 1.4em; margin: 0 0 4px; color: #d32f2f; }
+.fme-landing-url { display: flex; gap: 8px; }
+.fme-landing-url input {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.fme-landing-drop {
+  margin-top: 12px;
+  padding: 28px 12px;
+  border: 2px dashed #b0bec5;
+  border-radius: 8px;
+  color: #607d8b;
+  text-align: center;
+  cursor: pointer;
+}
+.fme-landing-drop:hover,
+.fme-landing-drop:focus-visible,
+.fme-landing-drop-active {
+  border-color: #1976d2;
+  background: #eef5fc;
+  color: #1976d2;
+  outline: none;
+}
+.fme-landing-examples { margin: 0; padding-left: 20px; }
+
+/* Forms in dialogs (export) */
+.fme-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fme-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.fme-form select,
+.fme-form input[type="number"] {
+  padding: 6px 8px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.fme-form .fme-form-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.fme-form-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fme-form-row .fme-form-check { padding-bottom: 8px; }
+.fme-form-width { width: 150px; }
+
+/* Save dialog */
+.fme-form textarea,
+.fme-form input[type="text"],
+.fme-form input:not([type]) {
+  padding: 6px 8px;
+  border: 1px solid #b0bec5;
+  border-radius: 6px;
+  font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
+  resize: vertical;
+}
+.fme-form-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid #cfd8dc;
+  border-radius: 8px;
+}
+.fme-form-meta legend { padding: 0 4px; font-size: 13px; color: #607d8b; }
+.fme-form-meta-fields { display: flex; flex-direction: column; gap: 10px; }
+.fme-form-clear { align-self: flex-start; }
+.fme-form-note { min-height: 1.4em; margin: 0; color: #607d8b; font-size: 13px; }
+
+/* App layout: menu bar on top, the workspace fills the rest */
+body { margin: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+#app { position: relative; flex: 1; min-height: 0; }
+.fme-main-svg { display: block; }

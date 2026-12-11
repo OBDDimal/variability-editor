@@ -102,14 +102,14 @@ test('constraintMetrics and the depth limit', async () => {
   assert.equal(formatConstraint(nested, 200, { depthLimit: 10 }).length, 1);
 });
 
-test('reveal expands ancestors and unhides the feature', () => {
+test('revealMinimal expands ancestors and unhides the feature', () => {
   const model = sample();
   const view = new ViewState();
   view.toggleCollapsed(path('B'));
   view.hideSiblings(path('B'), [0, 1]);
   const paths = model.pathsOf(['B2', 'Nope']);
   assert.equal(paths.size, 1);
-  view.reveal(model.root, paths.get('B2'));
+  view.revealMinimal(model.root, [paths.get('B2')]);
   assert.equal(view.isCollapsed(path('B')), false);
   assert.deepEqual(view.hiddenGroups(path('B')), []);
   const tree = buildViewTree(model.root, view);

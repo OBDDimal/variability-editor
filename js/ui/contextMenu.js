@@ -2,19 +2,29 @@ import * as d3 from 'd3';
 import { boxStyle } from './boxStyle.js';
 
 let teardownMenu = null;
+let closeCallback = null;
 
 export function closeContextMenus() {
   if (teardownMenu) teardownMenu();
   teardownMenu = null;
   d3.selectAll('.custom-context-menu').remove();
+  const callback = closeCallback;
+  closeCallback = null;
+  callback?.();
+}
+
+export function showContextMenu(event, entries) {
+  event.preventDefault();
+  showMenu(entries, { x: event.clientX, y: event.clientY });
 }
 
 // entries: { label, action, disabled, checked, submenu: [...] } or { separator: true }
 // Highlighting follows the mouse and the keyboard alike; submenus are open
 // exactly while their row is on the highlighted path.
-export function showContextMenu(event, entries) {
-  event.preventDefault();
+// `onClose` is called when the menu closes, whatever the reason.
+export function showMenu(entries, { x, y, onClose }) {
   closeContextMenus();
+  closeCallback = onClose ?? null;
 
   // Open menu levels, outermost first; `index` is the highlighted row of that level
   const stack = [];
@@ -61,8 +71,8 @@ export function showContextMenu(event, entries) {
   const box = rootMenu.el.node().getBoundingClientRect();
   rootMenu.el.classed('fme-menu-root', true);
   boxStyle('.fme-menu-root').set({
-    left: `${Math.max(0, Math.min(event.clientX, window.innerWidth - box.width))}px`,
-    top: `${Math.max(0, Math.min(event.clientY, window.innerHeight - box.height))}px`
+    left: `${Math.max(0, Math.min(x, window.innerWidth - box.width))}px`,
+    top: `${Math.max(0, Math.min(y, window.innerHeight - box.height))}px`
   });
   stack.push({ menu: rootMenu, index: -1 });
 

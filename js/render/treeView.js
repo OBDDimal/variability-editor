@@ -1,12 +1,16 @@
 import * as d3 from 'd3';
-import { RECT_HEIGHT, HIGHLIGHT_SCALE, computeLayout, isIndicator } from './layout.js';
+import { RECT_HEIGHT, HIGHLIGHT_SCALE, computeLayout, isIndicator, topOf, bottomOf } from './layout.js';
 import { createTextMeasurer } from './measure.js';
 import { arcPath } from './arcs.js';
-import { showBadgeTooltip, subtreeSize } from './badges.js';
+import { showBadgeTooltip, hideBadgeTooltip, subtreeSize } from './badges.js';
 
 // Moves of existing elements are animated unless the diagram is large
 const ANIMATION_MS = 180;
 const ANIMATION_MAX_NODES = 800;
+
+// Space between neighbouring nodes and between levels
+const SIBLING_DISTANCE = 25;
+const LEVEL_DISTANCE = 100;
 
 // Draws a view tree (see viewTree.js) as SVG and owns zoom and pan.
 // The SVG is created once. Every render() joins the visible nodes to the existing
@@ -20,11 +24,7 @@ const ANIMATION_MAX_NODES = 800;
 //   onCanvasContextMenu(event)
 //   onCanvasClick()                   click on the background (not after a drag)
 export class TreeView {
-  constructor(container, { orientation = 'v', growX = 25, growY = 100, handlers = {} } = {}) {
-    this.container = container;
-    this.direction = orientation === 'h' ? 'h' : 'v';
-    this.siblingDistance = growX;
-    this.levelDistance = growY;
+  constructor(container, { handlers = {} } = {}) {
     this.handlers = handlers;
     this.transform = d3.zoomIdentity;
     this.needsInitialView = true;
@@ -48,6 +48,7 @@ export class TreeView {
     ));
     this.zoom = this.setupZoom();
     this.svg.on('contextmenu', event => {
+      hideBadgeTooltip();
       if (!event.target.closest('g.fme-node')) handlers.onCanvasContextMenu?.(event);
     });
     this.svg.on('click', event => {
@@ -57,13 +58,19 @@ export class TreeView {
     // Reading the container size forces a browser layout, which is slow for big
     // diagrams, so it is read once and then only when the container changes size.
     this.size = { width: container.clientWidth || 800, height: container.clientHeight || 600 };
-    new ResizeObserver(() => {
+    this.resizeObserver = new ResizeObserver(() => {
       const width = container.clientWidth || 800;
       const height = container.clientHeight || 600;
       if (width === this.size.width && height === this.size.height) return;
       this.size = { width, height };
       if (this.viewRoot) this.render(this.viewRoot);
-    }).observe(container);
+    });
+    this.resizeObserver.observe(container);
+  }
+
+  destroy() {
+    this.resizeObserver.disconnect();
+    this.svg.remove();
   }
 
   get svgNode() {
@@ -73,6 +80,29 @@ export class TreeView {
   // The next render fits the tree to the top (or left) of the viewport
   resetView() {
     this.needsInitialView = true;
+  }
+
+  // Pans and zooms so that the whole diagram is in view (never enlarging beyond 1:1).
+  // `bottomInset`: height covered by overlays at the bottom of the container
+  fitToView({ bottomInset = 0 } = {}) {
+    const { left, right, top, bottom } = this.bounds;
+    const margin = 40;
+    const width = this.size.width;
+    const height = this.size.height - bottomInset;
+    const k = Math.min(1, (width - 2 * margin) / (right - left), (height - 2 * margin) / (bottom - top));
+    this.setTransform(d3.zoomIdentity
+      .translate(width / 2 - k * (left + right) / 2, margin - k * top)
+      .scale(k));
+  }
+
+  // Whether a node is drawn under `rect` (viewport coordinates), at its final position
+  overlaps(rect) {
+    const origin = this.svgNode.getBoundingClientRect();
+    const t = this.transform;
+    return this.nodes.some(d => (
+      origin.left + t.applyX(d.x - d.extent / 2) < rect.right && origin.left + t.applyX(d.x + d.extent / 2) > rect.left
+      && origin.top + t.applyY(topOf(d)) < rect.bottom && origin.top + t.applyY(bottomOf(d)) > rect.top
+    ));
   }
 
   // Pan and zoom to `transform` (a d3 zoom transform); the next render keeps it
@@ -89,16 +119,23 @@ export class TreeView {
   // `force`: redraw everything even if nothing changed (used after interrupting animations)
   render(viewRoot, { animate, force = false } = {}) {
     this.viewRoot = viewRoot;
-    const { direction, levelDistance, siblingDistance } = this;
     const { width, height } = this.size;
-    if (this.svg.attr('width') != width) this.svg.attr('width', width);
-    if (this.svg.attr('height') != height) this.svg.attr('height', height);
+    this.svg.attr('width', width).attr('height', height);
 
     const root = d3.hierarchy(viewRoot);
     const scaleOf = vn => (vn.model && this.pinned.has(vn.model.name) ? HIGHLIGHT_SCALE : 1);
-    computeLayout(root, { direction, levelDistance, siblingDistance, measureText: this.measureText, scaleOf });
+    computeLayout(root, { levelDistance: LEVEL_DISTANCE, siblingDistance: SIBLING_DISTANCE, measureText: this.measureText, scaleOf });
 
-    const nodeCount = root.descendants().length;
+    const nodes = root.descendants();
+    this.bounds = {
+      left: Math.min(...nodes.map(d => d.x - d.width * d.scale / 2)),
+      right: Math.max(...nodes.map(d => d.x + d.width * d.scale / 2)),
+      top: Math.min(...nodes.map(topOf)),
+      bottom: Math.max(...nodes.map(bottomOf))
+    };
+
+    this.nodes = nodes;
+    const nodeCount = nodes.length;
     const motion = animate ?? (!this.needsInitialView && nodeCount <= ANIMATION_MAX_NODES
       && !matchMedia('(prefers-reduced-motion: reduce)').matches);
     const mode = { animate: motion && !force, force };
@@ -110,10 +147,7 @@ export class TreeView {
     this.applyHighlights();
 
     if (this.needsInitialView) {
-      const start = direction === 'v'
-        ? [width / 2, height * 0.1 + RECT_HEIGHT / 2]
-        : [width * 0.1 + root.width / 2, height / 2];
-      this.svg.call(this.zoom.transform, d3.zoomIdentity.translate(...start));
+      this.svg.call(this.zoom.transform, d3.zoomIdentity.translate(width / 2, height * 0.1 + RECT_HEIGHT / 2));
       this.needsInitialView = false;
     }
   }
@@ -136,15 +170,12 @@ export class TreeView {
   }
 
   updateEdges(root, mode) {
-    const vertical = this.direction === 'v';
     this.layers.edges.selectAll('line.fme-edge')
       .data(root.links().filter(l => !isIndicator(l.target) || l.target.data.indicator.type === 'gap'), l => l.target.data.path)
       .join('line')
       .each(function (l) {
         const { source, target } = l;
-        const geometry = vertical
-          ? [source.x, source.y + RECT_HEIGHT * source.scale / 2, target.x, target.y - RECT_HEIGHT * target.scale / 2]
-          : [source.x + source.width * source.scale / 2, source.y, target.x - target.width * target.scale / 2, target.y];
+        const geometry = [source.x, bottomOf(source), target.x, topOf(target)];
         const falseOptional = target.data.model?.attr?.includes('false-optional');
         setIfChanged(this, `${geometry}${falseOptional}`, () => {
           setAttributes(this, { x1: geometry[0], y1: geometry[1], x2: geometry[2], y2: geometry[3] }, mode.animate);
@@ -188,7 +219,6 @@ export class TreeView {
 
   // Group arcs and mandatory/optional markers, above the nodes
   updateMarkers(root, mode) {
-    const { direction, levelDistance } = this;
     const arcs = [];
     const markers = [];
     root.each(parent => {
@@ -205,7 +235,7 @@ export class TreeView {
       .data(arcs, a => a.parent.data.path)
       .join('path')
       .each(function ({ parent, kids, type }) {
-        const path = arcPath(parent, kids, direction, levelDistance);
+        const path = arcPath(parent, kids, LEVEL_DISTANCE);
         setIfChanged(this, path + type, () => {
           setAttributes(this, { d: path }, mode.animate);
           this.setAttribute('class', 'fme-group-arc ' + (type === 'or' ? 'fme-or-group-arc' : 'fme-alt-group-arc'));
@@ -217,8 +247,8 @@ export class TreeView {
       .join(enter => enter.append('circle').attr('r', 6))
       .each(function (d) {
         const model = d.data.model;
-        const cx = direction === 'v' ? d.x : d.x - d.width * d.scale / 2;
-        const cy = direction === 'v' ? d.y - RECT_HEIGHT * d.scale / 2 : d.y;
+        const cx = d.x;
+        const cy = topOf(d);
         const cls = model.type === 'mandatory'
           ? 'fme-marker fme-mandatory-marker'
           : 'fme-marker fme-optional-marker' + (model.attr?.includes('false-optional') ? ' fme-false-optional' : '');
@@ -238,10 +268,10 @@ export class TreeView {
       .join(enter => {
         const g = enter.append('g').attr('class', 'fme-badge')
           .on('mouseenter', function (event, d) {
-            d3.selectAll('.badge-tooltip').remove();
+            hideBadgeTooltip();
             showBadgeTooltip(this, d.data.model);
           })
-          .on('mouseleave', () => d3.selectAll('.badge-tooltip').remove());
+          .on('mouseleave', hideBadgeTooltip);
         g.append('rect')
           .attr('x', -badgeWidth / 2).attr('y', -badgeHeight / 2)
           .attr('width', badgeWidth).attr('height', badgeHeight)
@@ -252,7 +282,7 @@ export class TreeView {
       .each(function (d) {
         const total = subtreeSize(d.data.model);
         setIfChanged(this, `${d.x},${d.y},${d.scale},${total}`, () => {
-          const y = d.y + RECT_HEIGHT * d.scale / 2 + 16;
+          const y = bottomOf(d) + 16;
           setAttributes(this, { transform: `translate(${d.x},${y})` }, mode.animate);
           this.querySelector('text').textContent = total;
         }, mode.force);
@@ -283,10 +313,9 @@ export class TreeView {
   }
 
   clearPinned() {
-    if (!this.pinned.size) return false;
+    if (!this.pinned.size) return;
     this.pinned = new Set();
     this.relayout();
-    return true;
   }
 
   get hasPinned() {
@@ -298,9 +327,8 @@ export class TreeView {
     else this.applyHighlights();
   }
 
-  applyHighlights(visible = true) {
-    const hover = visible ? this.hover : new Set();
-    const pinned = visible ? this.pinned : new Set();
+  applyHighlights() {
+    const { hover, pinned } = this;
     const contains = (names, n) => names.has(n.name) || (n.children ?? []).some(c => contains(names, c));
     this.layers.nodes.selectAll('g.fme-node').each(function (d) {
       const name = d.data.model.name;
@@ -341,8 +369,8 @@ export class TreeView {
     if (!boxes.length) return;
     const left = Math.min(...boxes.map(d => d.x - d.width * d.scale / 2));
     const right = Math.max(...boxes.map(d => d.x + d.width * d.scale / 2));
-    const top = Math.min(...boxes.map(d => d.y - RECT_HEIGHT * d.scale / 2));
-    const bottom = Math.max(...boxes.map(d => d.y + RECT_HEIGHT * d.scale / 2));
+    const top = Math.min(...boxes.map(topOf));
+    const bottom = Math.max(...boxes.map(bottomOf));
     const { k } = this.transform;
     const view = { width: this.size.width, height: this.size.height - bottomInset };
     const margin = 40;

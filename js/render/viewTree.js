@@ -3,16 +3,16 @@ import { ROOT_PATH, childPath } from '../model/paths.js';
 // The part of the model that is currently visible, as a plain tree:
 //   { path, model, indicator, collapsed, children }
 // `model` is the feature (null for indicators), `collapsed` marks a feature whose
-// subtree is folded away, and `indicator` ({ type, groupIdx, count }) stands in for
-// a run of hidden siblings ('left', 'right' or 'diamond' when between visible ones),
-// or ('gap', count, firstPath, names) for elided levels between a node and its only
-// visible descendant, which is then the gap's single child.
+// subtree is folded away, and `indicator` stands in for
+//   a run of hidden siblings: { type: 'left' | 'right' | 'diamond', groupIdx, count }
+//   elided levels between a node and its only visible descendant, which is then the
+//   gap's single child: { type: 'gap', count, firstPath, names }
 export function buildViewTree(modelRoot, viewState) {
   // A child, preceded by a gap node if it starts a chain of elided levels
-  const buildChild = (child, childPathValue) => {
+  const buildChild = (child, startPath) => {
     const names = [];
     let node = child;
-    let path = childPathValue;
+    let path = startPath;
     for (let next; viewState.isElided(path) && (next = soleVisibleChild(node, path, viewState)); ) {
       names.push(node.name);
       path = childPath(path, next.name);
@@ -21,9 +21,9 @@ export function buildViewTree(modelRoot, viewState) {
     const built = build(node, path);
     if (!names.length) return built;
     return {
-      path: childPath(childPathValue, '#gap'),
+      path: childPath(startPath, '#gap'),
       model: null,
-      indicator: { type: 'gap', count: names.length, firstPath: childPathValue, names },
+      indicator: { type: 'gap', count: names.length, firstPath: startPath, names },
       collapsed: false,
       children: [built]
     };

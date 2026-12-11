@@ -1,20 +1,25 @@
 import { ROOT_PATH, childPath, parentOf, getNodeByPath } from './paths.js';
 import { renameInConstraint } from './constraints.js';
+import { cleanMeta } from './meta.js';
 
-// The feature model: a tree of plain objects ({ name, type, abstract, attr, children })
-// and a list of constraint strings. It knows nothing about rendering or the DOM,
-// so it can run anywhere (main thread, worker) and serialize with toJSON().
+// The feature model: a tree of plain objects ({ name, type, abstract, attr, children }),
+// a list of constraint strings and `meta` (name, author, description of the model).
+// It knows nothing about rendering or the DOM, so it can run anywhere (main thread,
+// worker) and serialize with toJSON().
 //
-// Every mutation goes through a method here and emits events:
+// Every mutation goes through a method here and emits two events, one named after
+// the mutation with its details, then a general one:
 //   'rename'  { path, newPath, oldName, newName }
 //   'type'    { path, type }
-//   'change'  after any mutation (what a view re-renders on)
+//   'meta'    {}
+//   'change'  { kind, ...details }  (what a view re-renders on)
 export class FeatureModel {
   #listeners = new Map();
 
-  constructor({ features, constraints = [] }) {
+  constructor({ features, constraints = [], meta }) {
     this.root = features;
     this.constraints = constraints;
+    this.meta = cleanMeta(meta);
   }
 
   on(type, listener) {
@@ -27,9 +32,9 @@ export class FeatureModel {
     this.#listeners.get(type)?.forEach(listener => listener(detail));
   }
 
-  #changed(type, detail) {
-    this.#emit(type, detail);
-    this.#emit('change', { kind: type, ...detail });
+  #changed(kind, detail) {
+    this.#emit(kind, detail);
+    this.#emit('change', { kind, ...detail });
   }
 
   get(path) {
@@ -81,14 +86,14 @@ export class FeatureModel {
     this.#changed('rename', { path, newPath, oldName, newName });
   }
 
-  // or/xor apply to the whole sibling group. mandatory/optional only exist
-  // below an and-group, so a group is dissolved into optional features first.
   canChangeType(path, type) {
     const parent = this.parent(path);
     if (!parent) return false;
     return (type !== 'or' && type !== 'xor') || parent.children.length >= 2;
   }
 
+  // or/xor apply to the whole sibling group. mandatory/optional only exist
+  // below an and-group, so a group is dissolved into optional features first.
   setType(path, type) {
     if (!this.canChangeType(path, type)) throw new Error(`Cannot change the type of "${path}" to ${type}.`);
     const node = this.get(path);
@@ -104,7 +109,12 @@ export class FeatureModel {
     this.#changed('type', { path, type });
   }
 
+  setMeta(meta) {
+    this.meta = cleanMeta(meta);
+    this.#changed('meta', {});
+  }
+
   toJSON() {
-    return { features: this.root, constraints: this.constraints };
+    return { features: this.root, constraints: this.constraints, ...(Object.keys(this.meta).length && { meta: this.meta }) };
   }
 }

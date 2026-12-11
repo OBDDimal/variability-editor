@@ -9,8 +9,8 @@ const EXPORT_STYLE_PROPS = [
   'opacity', 'font-family', 'font-size', 'font-weight', 'text-anchor', 'text-decoration'
 ];
 
-// Copies the resolved style of `src` (as presentation attributes) and its subtree onto `dst`, a deep clone of it.
-// Exported files can't see our stylesheets or theme variables.
+// Copies the resolved style of `src` and its subtree onto `dst`, a deep clone of it, as
+// presentation attributes: exported files can't see our stylesheets or theme variables.
 function inlineStyles(src, dst) {
   const computed = getComputedStyle(src);
   EXPORT_STYLE_PROPS.forEach(prop => dst.setAttribute(prop, computed.getPropertyValue(prop)));
@@ -125,7 +125,33 @@ function buildConstraintsExport(constraints, look, maxWidth) {
   return { group, width, height: y };
 }
 
-export function buildExportSvg({ svgNode: svgEl, legendNode, constraints, withLegend }) {
+// Where the legend goes: 'right', 'left', 'top' or 'bottom' of everything else, or
+// 'auto' for whichever of right and bottom gives the smaller picture.
+// `bounds` and the result are { left, top, right, bottom }; `anchorTop` is the top of the tree.
+function placeLegend(bounds, size, side, pad, anchorTop) {
+  const gap = 2 * pad;
+  const place = {
+    right: () => ({ x: bounds.right + gap, y: anchorTop }),
+    left: () => ({ x: bounds.left - gap - size.width, y: anchorTop }),
+    top: () => ({ x: bounds.left, y: bounds.top - gap - size.height }),
+    bottom: () => ({ x: bounds.left, y: bounds.bottom + gap })
+  };
+  const grown = ({ x, y }) => ({
+    left: Math.min(bounds.left, x), top: Math.min(bounds.top, y),
+    right: Math.max(bounds.right, x + size.width), bottom: Math.max(bounds.bottom, y + size.height)
+  });
+  const area = b => (b.right - b.left) * (b.bottom - b.top);
+  if (side === 'auto') side = area(grown(place.right())) <= area(grown(place.bottom())) ? 'right' : 'bottom';
+  const position = place[side]();
+  return { position, bounds: grown(position) };
+}
+
+// Standalone SVG of the diagram. `options`:
+//   svgNode, legendNode   the live diagram and legend
+//   constraints           cross-tree constraints to write below the tree ([] for none)
+//   legend                'auto' | 'right' | 'left' | 'top' | 'bottom' | 'none'
+//   width                 fixed output width (the picture is scaled to fit), or null
+export function buildExportSvg({ svgNode: svgEl, legendNode, constraints, legend: legendSide = 'auto', width: fixedWidth = null }) {
   const clone = svgEl.cloneNode(true);
   inlineStyles(svgEl, clone);
   clone.querySelector('#draggable').removeAttribute('transform');
@@ -134,7 +160,7 @@ export function buildExportSvg({ svgNode: svgEl, legendNode, constraints, withLe
 
   const pad = EXPORT_PADDING;
   const tree = svgEl.querySelector('#draggable').getBBox();
-  const bounds = { left: tree.x, top: tree.y, right: tree.x + tree.width, bottom: tree.y + tree.height };
+  let bounds = { left: tree.x, top: tree.y, right: tree.x + tree.width, bottom: tree.y + tree.height };
   const extras = [];
 
   if (constraints.length) {
@@ -146,24 +172,26 @@ export function buildExportSvg({ svgNode: svgEl, legendNode, constraints, withLe
     bounds.right = Math.max(bounds.right, tree.x + block.width);
     bounds.bottom += 2 * pad + block.height;
   }
-  if (withLegend) {
+  if (legendSide !== 'none') {
     const legend = buildLegendExport(legendNode);
-    legend.group.setAttribute('transform', `translate(${tree.x + tree.width + 2 * pad},${tree.y})`);
+    const placed = placeLegend(bounds, legend, legendSide, pad, tree.y);
+    legend.group.setAttribute('transform', `translate(${placed.position.x},${placed.position.y})`);
     extras.push(legend.group);
-    bounds.right = Math.max(bounds.right, tree.x + tree.width + 2 * pad + legend.width);
-    bounds.bottom = Math.max(bounds.bottom, tree.y + legend.height);
+    bounds = placed.bounds;
   }
   extras.forEach(el => clone.appendChild(el));
 
   const x = bounds.left - pad, y = bounds.top - pad;
-  const width = Math.ceil(bounds.right - bounds.left + 2 * pad);
-  const height = Math.ceil(bounds.bottom - bounds.top + 2 * pad);
+  const naturalWidth = Math.ceil(bounds.right - bounds.left + 2 * pad);
+  const naturalHeight = Math.ceil(bounds.bottom - bounds.top + 2 * pad);
+  const width = fixedWidth ?? naturalWidth;
+  const height = fixedWidth ? Math.ceil(naturalHeight * fixedWidth / naturalWidth) : naturalHeight;
   const background = getComputedStyle(svgEl).backgroundColor;
   // A background rect, since many viewers ignore the CSS background of the root
-  clone.insertBefore(svgElement('rect', { x, y, width, height, fill: background }), clone.firstChild);
+  clone.insertBefore(svgElement('rect', { x, y, width: naturalWidth, height: naturalHeight, fill: background }), clone.firstChild);
   clone.setAttribute('xmlns', SVG_NS);
-  clone.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
+  clone.setAttribute('viewBox', `${x} ${y} ${naturalWidth} ${naturalHeight}`);
   clone.setAttribute('width', width);
   clone.setAttribute('height', height);
-  return { svg: clone, width, height, background };
+  return { svg: clone, width, height, background, fitted: fixedWidth !== null };
 }

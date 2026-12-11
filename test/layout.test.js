@@ -6,7 +6,7 @@ import { computeLayout, RECT_HEIGHT } from '../js/render/layout.js';
 const leaf = name => ({ model: { name }, indicator: null, children: [] });
 const node = (name, children) => ({ model: { name }, indicator: null, children });
 const measureText = label => label.length * 8;
-const options = { direction: 'v', levelDistance: 100, siblingDistance: 25, measureText };
+const options = { levelDistance: 100, siblingDistance: 25, measureText };
 
 function layout(tree, extra = {}) {
   const root = d3.hierarchy(tree);
@@ -58,14 +58,6 @@ test('narrow subtrees tuck under wide neighbours (contour-based placement)', () 
   assert.ok(d.x - single.x < d.children[1].x - single.x);
 });
 
-test('horizontal layout places levels by node width and siblings by height', () => {
-  const root = layout(node('Root', [leaf('A'), leaf('B')]), { direction: 'h' });
-  const [a, b] = root.children;
-  assert.equal(a.x, b.x);
-  assert.equal(b.y - a.y, RECT_HEIGHT + 25);
-  assert.equal(a.x, root.width / 2 + 100 + a.width / 2);
-});
-
 test('layout of a large tree is fast', () => {
   const build = depth => (depth === 0 ? leaf('n') : node('n', Array.from({ length: 8 }, () => build(depth - 1))));
   const tree = build(4); // 4681 nodes
@@ -83,6 +75,17 @@ test('scaled nodes get room: neighbours keep the sibling distance to the enlarge
   const gapAB = (b.x - b.width * 1.5 / 2) - (a.x + a.width / 2);
   const gapBC = (c.x - c.width / 2) - (b.x + b.width * 1.5 / 2);
   assert.ok(Math.abs(gapAB - 25) < 1e-9 && Math.abs(gapBC - 25) < 1e-9);
+});
+
+test('an indicator keeps the full sibling distance to an enlarged neighbour', () => {
+  const indicator = { model: null, indicator: { type: 'right' }, children: [] };
+  const tree = node('Root', [leaf('A'), indicator]);
+  const gapTo = scaleOf => {
+    const [a, ind] = layout(tree, { scaleOf: d => (d.model?.name === scaleOf ? 1.5 : 1) }).children;
+    return (ind.x - ind.extent / 2) - (a.x + a.extent / 2);
+  };
+  assert.equal(gapTo('none'), 25 * 0.25);
+  assert.equal(gapTo('A'), 25);
 });
 
 test('edgesAt: borders the pointer is close to, the bottom being the panel separator', async () => {

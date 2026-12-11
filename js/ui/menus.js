@@ -25,34 +25,40 @@ export function nodeMenu(editor, viewNode) {
       disabled: !node.children?.length,
       action: () => editor.toggleCollapsed(path)
     },
-    { label: 'Hiding', disabled: !parent, submenu: [
-      { label: 'Hide all siblings to the left', disabled: idx <= 0, action: hide(range(0, idx)) },
-      { label: 'Hide all siblings to the right', disabled: idx < 0 || idx >= siblings.length - 1, action: hide(range(idx + 1, siblings.length)) },
-      { separator: true },
-      { label: 'Hide this node', action: hide([idx]) }
+    { label: 'Hide node', disabled: !parent, action: hide([idx]) },
+    { label: 'Hide …', disabled: !parent, submenu: [
+      { label: 'All siblings to the left', disabled: idx <= 0, action: hide(range(0, idx)) },
+      { label: 'All siblings to the right', disabled: idx < 0 || idx >= siblings.length - 1, action: hide(range(idx + 1, siblings.length)) }
     ] }
   ];
 }
 
-export function canvasMenu(editor) {
+export function themeEntries(editor) {
+  return [{ label: 'Theme', submenu: THEMES.map(({ id, label }) => ({
+    label, checked: editor.theme === id, action: () => editor.setTheme(id)
+  })) }];
+}
+
+export function exportEntries(editor) {
+  return [{ label: 'Export as', submenu: ['svg', 'png', 'pdf'].map(format => ({
+    label: format.toUpperCase() + '…', action: () => editor.openExportDialog(format)
+  })) }];
+}
+
+// The entries of the View menu; `editor` is null while no model is open
+export function viewEntries(editor) {
   return [
-    { label: 'Reset view', action: () => editor.resetView() },
-    ...(editor.isFocused ? [{ label: 'Exit focus', action: () => editor.exitFocus() }] : []),
-    ...(editor.treeView.hasPinned ? [{ label: 'Clear highlight', action: () => editor.clearHighlight() }] : []),
+    { label: 'Show all', disabled: !editor, action: () => editor.showAll() },
+    { label: 'Reset view', disabled: !editor, action: () => editor.resetView() },
+    { label: 'Exit focus', disabled: !editor?.isFocused, action: () => editor.exitFocus() },
+    { label: 'Clear highlight', disabled: !editor?.treeView.hasPinned, action: () => editor.clearHighlight() },
     { separator: true },
-    { label: 'Theme', submenu: THEMES.map(({ id, label }) => ({
-      label, checked: editor.theme === id, action: () => editor.setTheme(id)
-    })) },
-    { separator: true },
-    { label: 'Export as', submenu: [
-      { label: 'SVG', action: () => editor.exportDiagram('svg', true) },
-      { label: 'PNG', action: () => editor.exportDiagram('png', true) }
-    ] },
-    { label: 'Export w/o legend as', submenu: [
-      { label: 'SVG', action: () => editor.exportDiagram('svg', false) },
-      { label: 'PNG', action: () => editor.exportDiagram('png', false) }
-    ] }
+    ...(editor ? themeEntries(editor) : [{ label: 'Theme', disabled: true }])
   ];
+}
+
+export function canvasMenu(editor) {
+  return [...viewEntries(editor), { separator: true }, ...exportEntries(editor)];
 }
 
 export function constraintMenu(editor, constraint) {

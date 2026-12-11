@@ -64,23 +64,12 @@ export class ViewState {
   }
 
   unhideGroup(parentPath, groupIdx) {
-    const groups = this.hiddenGroups(parentPath).filter((_, i) => i !== groupIdx);
-    if (groups.length) this.hidden.set(parentPath, groups);
-    else this.hidden.delete(parentPath);
+    this.storeGroups(parentPath, this.hiddenGroups(parentPath).filter((_, i) => i !== groupIdx));
   }
 
-  // Makes the node at `path` visible: expands its ancestors and unhides it
-  reveal(root, path) {
-    let node = root;
-    let nodePath = ROOT_PATH;
-    for (const name of path.split(PATH_SEP).slice(1)) {
-      this.collapsed.delete(nodePath);
-      const idx = node.children.findIndex(child => child.name === name);
-      const groupIdx = this.hiddenGroups(nodePath).findIndex(group => group.includes(idx));
-      if (groupIdx >= 0) this.unhideGroup(nodePath, groupIdx);
-      node = node.children[idx];
-      nodePath = childPath(nodePath, name);
-    }
+  storeGroups(parentPath, groups) {
+    if (groups.length) this.hidden.set(parentPath, groups);
+    else this.hidden.delete(parentPath);
   }
 
   // Hides exactly `indices` among the children of `parentPath` (replacing earlier hiding)
@@ -91,8 +80,7 @@ export class ViewState {
       if (last && last[last.length - 1] === i - 1) last.push(i);
       else groups.push([i]);
     }
-    if (groups.length) this.hidden.set(parentPath, groups);
-    else this.hidden.delete(parentPath);
+    this.storeGroups(parentPath, groups);
   }
 
   // Whether the node at `path` is drawn as a node of its own: it is not elided,
@@ -117,13 +105,12 @@ export class ViewState {
   revealMinimal(root, targetPaths) {
     const { targets, ancestors } = planAncestors(root, targetPaths);
     const wasShown = new Map([...ancestors.keys()].map(path => [path, this.isShown(root, path)]));
-    for (const [path, { node, kids }] of ancestors) {
-      const leadsToTarget = [...kids].some(i => targets.has(childPath(path, node.children[i].name)));
+    for (const [path, { kids, others, leadsToTarget }] of ancestors) {
       const elide = kids.size === 1 && path !== ROOT_PATH && !wasShown.get(path) && !targets.has(path) && !leadsToTarget;
       this.collapsed.delete(path);
       if (elide) {
         this.elided.add(path);
-        this.setHidden(path, node.children.map((_, i) => i).filter(i => !kids.has(i)));
+        this.setHidden(path, others);
       } else {
         this.elided.delete(path);
         for (const idx of kids) {
@@ -140,10 +127,9 @@ export class ViewState {
   focusOn(root, targetPaths) {
     this.reset();
     const { targets, ancestors } = planAncestors(root, targetPaths);
-    for (const [path, { node, kids }] of ancestors) {
-      const leadsToTarget = [...kids].some(i => targets.has(childPath(path, node.children[i].name)));
+    for (const [path, { kids, others, leadsToTarget }] of ancestors) {
       if (path !== ROOT_PATH && !targets.has(path) && !leadsToTarget && kids.size === 1) this.elided.add(path);
-      this.setHidden(path, node.children.map((_, i) => i).filter(i => !kids.has(i)));
+      this.setHidden(path, others);
     }
     for (const path of targets) {
       if (!ancestors.has(path) && getNodeByPath(root, path)?.children?.length) this.collapsed.add(path);
@@ -159,9 +145,11 @@ export class ViewState {
   }
 }
 
-// The ancestors of the target nodes, each with the indices of its children that lead
-// to a target: Map(path -> { node, kids: Set(index) }).
+// The ancestors of the target nodes, as Map(path -> { kids, others, leadsToTarget }):
+// the indices of the children that lead to a target, the indices of the other
+// children, and whether one of the leading children is a target itself.
 function planAncestors(root, targetPaths) {
+  const targets = new Set(targetPaths);
   const ancestors = new Map();
   for (const path of targetPaths) {
     let node = root;
@@ -174,5 +162,10 @@ function planAncestors(root, targetPaths) {
       nodePath = childPath(nodePath, name);
     }
   }
-  return { targets: new Set(targetPaths), ancestors };
+  for (const [path, entry] of ancestors) {
+    const { node, kids } = entry;
+    entry.others = node.children.map((_, i) => i).filter(i => !kids.has(i));
+    entry.leadsToTarget = [...kids].some(i => targets.has(childPath(path, node.children[i].name)));
+  }
+  return { targets, ancestors };
 }
