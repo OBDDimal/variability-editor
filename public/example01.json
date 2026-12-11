@@ -1,0 +1,29 @@
+{
+  "features": {
+    "name": "Root",
+    "children": [
+      {
+        "name": "Feature A",
+        "type": "mandatory"
+      },
+      {
+        "name": "Feature B",
+        "type": "mandatory",
+        "children": [
+          { "name": "Feature B1", "type": "or" },
+          { "name": "Feature B2", "type": "or" },
+          { "name": "Feature B3", "type": "or" },
+          { "name": "Feature B4", "type": "or" },
+          { "name": "Feature B5", "type": "or" }
+        ]
+      },
+      {
+        "name": "Feature C",
+        "type": "optional"
+      }
+    ]
+  },
+  "constraints": [
+    "('Feature A' & 'Feature B1') | 'Feature C' => !'Feature B2'"
+  ]
+} 

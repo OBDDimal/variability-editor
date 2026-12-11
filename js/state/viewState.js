@@ -1,0 +1,178 @@
+import { ROOT_PATH, PATH_SEP, childPath, getNodeByPath } from '../model/paths.js';
+
+// What the user has folded away: collapsed subtrees, hidden sibling runs and elided
+// levels (an inner node whose only visible child is shown directly below its parent,
+// the levels in between being drawn as vertical dots).
+// Keyed by node path, independent of the model and of rendering, so it can
+// be saved, restored or synced as plain data.
+export class ViewState {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.collapsed = new Set();
+    this.hidden = new Map(); // parent path -> groups; a group is a sorted run of child indices
+    this.elided = new Set();
+  }
+
+  clone() {
+    const copy = new ViewState();
+    copy.collapsed = new Set(this.collapsed);
+    copy.hidden = new Map([...this.hidden].map(([key, groups]) => [key, groups.map(g => [...g])]));
+    copy.elided = new Set(this.elided);
+    return copy;
+  }
+
+  isElided(path) {
+    return this.elided.has(path);
+  }
+
+  isCollapsed(path) {
+    return this.collapsed.has(path);
+  }
+
+  toggleCollapsed(path) {
+    if (!this.collapsed.delete(path)) this.collapsed.add(path);
+  }
+
+  // Collapses every inner node deeper than `maxLevel` (the root is level 0)
+  collapseDeeperThan(root, maxLevel) {
+    const walk = (node, path, depth) => {
+      if (!node.children?.length) return;
+      if (depth > maxLevel) this.collapsed.add(path);
+      node.children.forEach(child => walk(child, childPath(path, child.name), depth + 1));
+    };
+    walk(root, ROOT_PATH, 0);
+  }
+
+  hiddenGroups(parentPath) {
+    return this.hidden.get(parentPath) ?? [];
+  }
+
+  // Hides `indices` among the children of `parentPath`. Adjacent or overlapping
+  // groups are merged, so every group is one contiguous run with one indicator.
+  hideSiblings(parentPath, indices) {
+    const merged = new Set(indices);
+    const rest = [];
+    this.hiddenGroups(parentPath).forEach(group => {
+      if (group.some(i => indices.some(j => Math.abs(i - j) <= 1))) group.forEach(i => merged.add(i));
+      else rest.push(group);
+    });
+    rest.push([...merged].sort((a, b) => a - b));
+    this.hidden.set(parentPath, rest.sort((a, b) => a[0] - b[0]));
+  }
+
+  unhideGroup(parentPath, groupIdx) {
+    const groups = this.hiddenGroups(parentPath).filter((_, i) => i !== groupIdx);
+    if (groups.length) this.hidden.set(parentPath, groups);
+    else this.hidden.delete(parentPath);
+  }
+
+  // Makes the node at `path` visible: expands its ancestors and unhides it
+  reveal(root, path) {
+    let node = root;
+    let nodePath = ROOT_PATH;
+    for (const name of path.split(PATH_SEP).slice(1)) {
+      this.collapsed.delete(nodePath);
+      const idx = node.children.findIndex(child => child.name === name);
+      const groupIdx = this.hiddenGroups(nodePath).findIndex(group => group.includes(idx));
+      if (groupIdx >= 0) this.unhideGroup(nodePath, groupIdx);
+      node = node.children[idx];
+      nodePath = childPath(nodePath, name);
+    }
+  }
+
+  // Hides exactly `indices` among the children of `parentPath` (replacing earlier hiding)
+  setHidden(parentPath, indices) {
+    const groups = [];
+    for (const i of [...indices].sort((a, b) => a - b)) {
+      const last = groups[groups.length - 1];
+      if (last && last[last.length - 1] === i - 1) last.push(i);
+      else groups.push([i]);
+    }
+    if (groups.length) this.hidden.set(parentPath, groups);
+    else this.hidden.delete(parentPath);
+  }
+
+  // Whether the node at `path` is drawn as a node of its own: it is not elided,
+  // no ancestor is collapsed and it is not among hidden siblings.
+  isShown(root, path) {
+    if (this.isElided(path)) return false;
+    let node = root;
+    let nodePath = ROOT_PATH;
+    for (const name of path.split(PATH_SEP).slice(1)) {
+      if (this.isCollapsed(nodePath)) return false;
+      const idx = node.children.findIndex(child => child.name === name);
+      if (this.hiddenGroups(nodePath).some(group => group.includes(idx))) return false;
+      node = node.children[idx];
+      nodePath = childPath(nodePath, name);
+    }
+    return true;
+  }
+
+  // Makes all the given features visible while unfolding as little as possible.
+  // Ancestors that are not shown yet and only lead to one feature are elided (dots)
+  // instead of being expanded; everything already visible stays as it is.
+  revealMinimal(root, targetPaths) {
+    const { targets, ancestors } = planAncestors(root, targetPaths);
+    const wasShown = new Map([...ancestors.keys()].map(path => [path, this.isShown(root, path)]));
+    for (const [path, { node, kids }] of ancestors) {
+      const leadsToTarget = [...kids].some(i => targets.has(childPath(path, node.children[i].name)));
+      const elide = kids.size === 1 && path !== ROOT_PATH && !wasShown.get(path) && !targets.has(path) && !leadsToTarget;
+      this.collapsed.delete(path);
+      if (elide) {
+        this.elided.add(path);
+        this.setHidden(path, node.children.map((_, i) => i).filter(i => !kids.has(i)));
+      } else {
+        this.elided.delete(path);
+        for (const idx of kids) {
+          const groupIdx = this.hiddenGroups(path).findIndex(group => group.includes(idx));
+          if (groupIdx >= 0) this.unhideGroup(path, groupIdx);
+        }
+      }
+    }
+  }
+
+  // Replaces the state by the smallest diagram that shows the given features: the
+  // root, the features, their parents and the places where paths branch. Levels in
+  // between are elided, other siblings hidden and the features themselves collapsed.
+  focusOn(root, targetPaths) {
+    this.reset();
+    const { targets, ancestors } = planAncestors(root, targetPaths);
+    for (const [path, { node, kids }] of ancestors) {
+      const leadsToTarget = [...kids].some(i => targets.has(childPath(path, node.children[i].name)));
+      if (path !== ROOT_PATH && !targets.has(path) && !leadsToTarget && kids.size === 1) this.elided.add(path);
+      this.setHidden(path, node.children.map((_, i) => i).filter(i => !kids.has(i)));
+    }
+    for (const path of targets) {
+      if (!ancestors.has(path) && getNodeByPath(root, path)?.children?.length) this.collapsed.add(path);
+    }
+  }
+
+  // Moves the state of `oldPath` and its descendants to `newPath` (after a rename)
+  rekey(oldPath, newPath) {
+    const moved = key => (key === oldPath || key.startsWith(oldPath + PATH_SEP) ? newPath + key.slice(oldPath.length) : key);
+    this.collapsed = new Set([...this.collapsed].map(moved));
+    this.hidden = new Map([...this.hidden].map(([key, groups]) => [moved(key), groups]));
+    this.elided = new Set([...this.elided].map(moved));
+  }
+}
+
+// The ancestors of the target nodes, each with the indices of its children that lead
+// to a target: Map(path -> { node, kids: Set(index) }).
+function planAncestors(root, targetPaths) {
+  const ancestors = new Map();
+  for (const path of targetPaths) {
+    let node = root;
+    let nodePath = ROOT_PATH;
+    for (const name of path.split(PATH_SEP).slice(1)) {
+      const idx = node.children.findIndex(child => child.name === name);
+      if (!ancestors.has(nodePath)) ancestors.set(nodePath, { node, kids: new Set() });
+      ancestors.get(nodePath).kids.add(idx);
+      node = node.children[idx];
+      nodePath = childPath(nodePath, name);
+    }
+  }
+  return { targets: new Set(targetPaths), ancestors };
+}
