@@ -140,6 +140,9 @@
 .fme-grabbable {
   cursor: grab;
 }
+.fme-grabbable .fme-node:not(.fme-legend) {
+  cursor: pointer; /* a press turns the diagram into .fme-grabbed, whose cursor the nodes inherit */
+}
 .fme-grabbed {
   cursor: grabbing;
 }
@@ -320,9 +323,11 @@
   text-align: center;
 }
 
-/* Highlights. Hover (mouse over a constraint): blue glow. Pinned ("Show features in
-   diagram"): red border, drawn 1.5 times larger about the node centre (the layout makes
-   room for it, see HIGHLIGHT_SCALE), and the same glow. Pinned comes last so red wins. */
+/* Highlights. Two kinds that do not mix: a fuzzy blue glow for what the mouse or the search
+   points at (hover over a constraint, search matches), and a red border for the selected
+   feature(s) ("Show features in diagram", a click, keyboard navigation), drawn 1.5 times
+   larger about the node centre (the layout makes room for it, see HIGHLIGHT_SCALE).
+   Pinned comes last so red wins on a node that is both. */
 .fme-node-body {
   transition: transform 0.15s ease;
 }
@@ -337,8 +342,8 @@
 }
 .fme-pinned rect {
   stroke: #d32f2f !important;
-  stroke-width: 3 !important;
-  filter: drop-shadow(0 0 6px #1976d2aa);
+  stroke-width: 1.5 !important;
+  filter: none;
   opacity: 1;
 }
 
@@ -513,6 +518,16 @@
 .menu-label {
   flex: 1;
 }
+.menu-pin-icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.menu-pin.pinned .menu-pin-icon { fill: currentColor; }
+.menu-pin.pinned:not(.active) { color: #1976d2; }
 .submenu-arrow {
   margin-left: 24px;
   font-size: 16px;
@@ -645,3 +660,120 @@
   background: var(--fme-legend-border);
   opacity: 0.4;
 }
+
+/* Feature search, bottom left above the constraints panel */
+.fme-search {
+  position: absolute;
+  left: 8px;
+  bottom: calc(var(--fme-panel-height, 0px) + 8px);
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #1f2933;
+  z-index: 900;
+}
+.fme-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fme-search-field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+.fme-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 26px 4px 8px; /* room for the clear button */
+  border: 1px solid #c5ced8;
+  border-radius: 4px;
+  font: inherit;
+  background: #fff;
+}
+.fme-search-input::-webkit-search-cancel-button { appearance: none; } /* the clear button replaces it */
+.fme-search-clear,
+.fme-search-filter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #52606d;
+  cursor: pointer;
+}
+.fme-search-clear {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  bottom: 2px;
+  width: 22px;
+  border-radius: 3px;
+}
+.fme-search-clear[hidden] { display: none; }
+.fme-search-filter {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #c5ced8;
+  border-radius: 4px;
+  background: #fff;
+}
+.fme-search-clear:hover,
+.fme-search-filter:hover { background: #e3f0fc; }
+.fme-search-filter.fme-active { color: #1976d2; border-color: #1976d2; } /* a filter is narrowing the results */
+.fme-search-clear svg,
+.fme-search-filter svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fme-search-filter-menu {
+  padding: 6px 10px;
+  background: #fff;
+  border: 1px solid #c5ced8;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  user-select: none;
+}
+.fme-search-filter-menu[hidden] { display: none; }
+.fme-search-results {
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  max-height: 200px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #c5ced8;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.fme-search-results[hidden] { display: none; }
+.fme-search-results li {
+  padding: 3px 10px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fme-search-results li:hover { background: #e3f0fc; }
+.fme-search-results li.fme-search-active { background: #bbdefb; }
+.fme-search-results mark {
+  background: none;
+  color: #1565c0;
+  font-weight: 700;
+}
+
+/* Features that navigation has opened only for now (Pin in the context menu keeps them) */
+.fme-tentative {
+  opacity: 0.75;
+}
+.fme-tentative.fme-pinned { opacity: 1; } /* the selected feature is always solid */

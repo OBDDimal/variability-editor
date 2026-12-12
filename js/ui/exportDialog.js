@@ -2,22 +2,11 @@ import exportHtml from './exportDialog.html?raw';
 import { fromHtml } from './template.js';
 import { openModal } from './modal.js';
 import { fillSelect } from './form.js';
-import { THEMES } from './theme.js';
+import { themeOptions } from './theme.js';
+import { t } from '../i18n/i18n.js';
 
-const EXPORT_FORMATS = [
-  { id: 'svg', label: 'SVG image' },
-  { id: 'png', label: 'PNG image' },
-  { id: 'pdf', label: 'PDF document' }
-];
-
-const LEGEND_PLACEMENTS = [
-  { id: 'auto', label: 'Automatic' },
-  { id: 'right', label: 'Right of the diagram' },
-  { id: 'left', label: 'Left of the diagram' },
-  { id: 'top', label: 'Above the diagram' },
-  { id: 'bottom', label: 'Below the diagram' },
-  { id: 'none', label: 'No legend' }
-];
+// { id, label } options whose labels are the messages `<prefix>.<id>`
+const options = (prefix, ids) => ids.map(id => ({ id, label: t(`${prefix}.${id}`) }));
 
 export const DEFAULT_EXPORT_SETTINGS = {
   fixedWidth: false, width: 1200, legend: 'auto', constraints: true, theme: '', expand: false
@@ -31,10 +20,10 @@ export function openExportDialog({ format, settings, currentThemeLabel, onExport
   const field = name => body.elements[name];
   const errorLine = body.querySelector('.fme-dialog-error');
 
-  fillSelect(field('format'), EXPORT_FORMATS, format);
-  fillSelect(field('legend'), LEGEND_PLACEMENTS, settings.legend);
-  fillSelect(field('theme'), [{ id: '', label: `Current (${currentThemeLabel})` }, ...THEMES], settings.theme);
-  fillSelect(field('expand'), [{ id: 'false', label: 'As shown' }, { id: 'true', label: 'Fully expanded' }], String(settings.expand));
+  fillSelect(field('format'), options('export.format', ['svg', 'png', 'pdf']), format);
+  fillSelect(field('legend'), options('export.legend', ['auto', 'right', 'left', 'top', 'bottom', 'none']), settings.legend);
+  fillSelect(field('theme'), [{ id: '', label: t('export.themeCurrent', { theme: currentThemeLabel }) }, ...themeOptions()], settings.theme);
+  fillSelect(field('expand'), options('export.expand', ['false', 'true']), String(settings.expand));
   field('fixedWidth').checked = settings.fixedWidth;
   field('width').value = settings.width;
   field('constraints').checked = settings.constraints;
@@ -45,7 +34,7 @@ export function openExportDialog({ format, settings, currentThemeLabel, onExport
   const submit = close => {
     const width = Number(field('width').value);
     if (field('fixedWidth').checked && !(Number.isInteger(width) && width >= 100 && width <= 20000)) {
-      errorLine.textContent = 'The width must be a whole number between 100 and 20000.';
+      errorLine.textContent = t('export.widthError');
       return;
     }
     const chosen = {
@@ -60,5 +49,5 @@ export function openExportDialog({ format, settings, currentThemeLabel, onExport
     onExport({ format: field('format').value, settings: chosen });
   };
 
-  openModal({ title: 'Export diagram', body, confirmLabel: 'Export', onConfirm: submit });
+  openModal({ title: t('export.title'), body, confirmLabel: t('export.confirm'), onConfirm: submit });
 }

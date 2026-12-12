@@ -1,4 +1,5 @@
 import { boxStyle } from '../ui/boxStyle.js';
+import { t } from '../i18n/i18n.js';
 
 // Number of descendants. Memoized per node, which is valid while the model structure
 // is unchanged (nothing edits the structure yet).
@@ -33,14 +34,14 @@ function tableRow(className, label, value, valueClass) {
 export function showBadgeTooltip(badgeEl, modelNode) {
   const { typeCounts, total, depth } = subtreeStats(modelNode);
   const table = element('table', 'tooltip-table');
-  table.append(tableRow('', 'Direct Features:', modelNode.children.length));
+  table.append(tableRow('', t('badge.direct'), modelNode.children.length));
   Object.entries(typeCounts)
     .filter(([, count]) => count > 0)
-    .forEach(([type, count]) => table.append(tableRow('tooltip-type-row', type, count, 'tooltip-type-count')));
-  table.append(tableRow('tooltip-table-sep', 'Total Levels:', depth), tableRow('', 'Total Features:', total));
+    .forEach(([type, count]) => table.append(tableRow('tooltip-type-row', t(`type.${type}`), count, 'tooltip-type-count')));
+  table.append(tableRow('tooltip-table-sep', t('badge.levels'), depth), tableRow('', t('badge.total'), total));
 
   const tooltip = element('div', 'badge-tooltip');
-  tooltip.append(element('div', 'tooltip-title', 'Hidden Subtree Info'), table);
+  tooltip.append(element('div', 'tooltip-title', t('badge.title')), table);
   const rect = badgeEl.getBoundingClientRect();
   boxStyle('.badge-tooltip').set({ left: `${rect.right}px`, top: `${rect.top}px` });
   document.body.append(tooltip);

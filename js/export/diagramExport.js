@@ -1,5 +1,6 @@
 import { buildPdf } from './pdf.js';
 import { saveFile } from '../io/fileAccess.js';
+import { t } from '../i18n/i18n.js';
 
 // `built`: the result of buildExportSvg(...), made while the diagram was in the state
 // to export (the functions here don't touch the page). Each function asks where to
@@ -13,7 +14,7 @@ function serialize(svg) {
 
 export async function exportSvg({ svg }, basename) {
   const blob = new Blob([serialize(svg)], { type: 'image/svg+xml;charset=utf-8' });
-  return saveFile(blob, `${basename}.svg`, { description: 'SVG image', extension: 'svg' });
+  return saveFile(blob, `${basename}.svg`, { description: t('export.format.svg'), extension: 'svg' });
 }
 
 // Draws the export onto a canvas of at most `maxPixels` pixels, at most `unitScale` times its size
@@ -35,7 +36,7 @@ function renderCanvas({ svg, width, height }, maxPixels, unitScale) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('The diagram could not be rendered to an image.'));
+      reject(new Error(t('export.renderFailed')));
     };
     img.src = url;
   });
@@ -45,7 +46,7 @@ function renderCanvas({ svg, width, height }, maxPixels, unitScale) {
 export async function exportPng(built, basename) {
   const { canvas } = await renderCanvas(built, Infinity, built.fitted ? 1 : 2);
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-  return saveFile(blob, `${basename}.png`, { description: 'PNG image', extension: 'png' });
+  return saveFile(blob, `${basename}.png`, { description: t('export.format.png'), extension: 'png' });
 }
 
 // The diagram is embedded as an image (2x, at most 16 million pixels); the page is
@@ -60,5 +61,5 @@ export async function exportPdf(built, basename) {
     rgb[j + 2] = data[i + 2];
   }
   const pdf = await buildPdf({ width, height, pixelWidth: canvas.width, pixelHeight: canvas.height, rgb });
-  return saveFile(new Blob([pdf], { type: 'application/pdf' }), `${basename}.pdf`, { description: 'PDF document', extension: 'pdf' });
+  return saveFile(new Blob([pdf], { type: 'application/pdf' }), `${basename}.pdf`, { description: t('export.format.pdf'), extension: 'pdf' });
 }

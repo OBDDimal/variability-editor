@@ -1,3 +1,4 @@
+import { t } from '../i18n/i18n.js';
 import { boxStyle } from './boxStyle.js';
 
 let dispose = null;
@@ -18,7 +19,7 @@ export function showRenameInput({ rect, value, validate, onCommit }) {
   input.type = 'text';
   input.className = 'fme-rename-input';
   input.value = value;
-  input.setAttribute('aria-label', 'Feature name');
+  input.setAttribute('aria-label', t('rename.label'));
   boxStyle('.fme-rename-input').set({
     left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`
   });

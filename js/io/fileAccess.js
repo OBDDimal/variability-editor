@@ -1,3 +1,5 @@
+import { t } from '../i18n/i18n.js';
+
 // Getting model text from a file or URL, and saving files.
 
 export async function fetchText(url) {
@@ -5,9 +7,9 @@ export async function fetchText(url) {
   try {
     response = await fetch(url);
   } catch {
-    throw new Error(`Could not load ${url}. Check the address; the server must also allow cross-origin requests.`);
+    throw new Error(t('error.load', { url }));
   }
-  if (!response.ok) throw new Error(`Could not load ${url} (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(t('error.loadHttp', { url, status: response.status }));
   return response.text();
 }
 

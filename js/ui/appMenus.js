@@ -1,19 +1,21 @@
 import { FORMATS } from '../io/formats.js';
 import { exportEntries } from './menus.js';
+import { t } from '../i18n/i18n.js';
 
 // Contents of the File menu. They read the app and call its commands; evaluated when the menu opens.
 
 export function fileMenu(app) {
   const hasModel = !!app.editor;
   return [
-    { label: 'Open…', action: () => app.openFile() },
-    { label: 'Import from URL…', action: () => app.importFrom() },
+    { label: t('menu.open'), action: () => app.openFile() },
+    { label: t('menu.importUrl'), action: () => app.importFrom() },
     { separator: true },
-    { label: 'Save as', disabled: !hasModel, submenu: FORMATS.map(format => ({
-      label: `${format.label}…`, action: () => app.saveAs(format.id)
+    { label: t('menu.saveAs'), disabled: !hasModel, submenu: FORMATS.map(format => ({
+      label: t('menu.dialogItem', { label: format.label }), action: () => app.saveAs(format.id)
     })) },
-    ...(hasModel ? exportEntries(app.editor) : [{ label: 'Export as', disabled: true }]),
+    ...(hasModel ? exportEntries(app.editor) : [{ label: t('menu.exportAs'), disabled: true }]),
+    { label: t('menu.share'), disabled: !hasModel, action: () => app.share() },
     { separator: true },
-    { label: 'Close model', disabled: !hasModel, action: () => app.closeModel() }
+    { label: t('menu.close'), disabled: !hasModel, action: () => app.closeModel() }
   ];
 }

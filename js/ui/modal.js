@@ -1,5 +1,6 @@
 import modalHtml from './modal.html?raw';
 import { fromHtml } from './template.js';
+import { t } from '../i18n/i18n.js';
 
 // A modal dialog with Cancel and a confirm button. `body` is a Node; Enter in a form
 // body and the confirm button both call `onConfirm(close)`. Esc and Cancel close it.
@@ -26,7 +27,7 @@ export function openModal({ title, body, confirmLabel, onConfirm, onClose }) {
     return el;
   };
   const confirm = button(confirmLabel, 'fme-button fme-button-primary', () => onConfirm(close));
-  backdrop.querySelector('.fme-modal-actions').append(button('Cancel', 'fme-button', close), confirm);
+  backdrop.querySelector('.fme-modal-actions').append(button(t('common.cancel'), 'fme-button', close), confirm);
 
   body.addEventListener('submit', event => {
     event.preventDefault();

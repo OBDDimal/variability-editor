@@ -2,6 +2,7 @@ import * as d3 from 'd3';
 import { RECT_HEIGHT, HIGHLIGHT_SCALE, computeLayout, isIndicator, topOf, bottomOf } from './layout.js';
 import { createTextMeasurer } from './measure.js';
 import { arcPath } from './arcs.js';
+import { t } from '../i18n/i18n.js';
 import { showBadgeTooltip, hideBadgeTooltip, subtreeSize } from './badges.js';
 
 // Moves of existing elements are animated unless the diagram is large
@@ -18,7 +19,7 @@ const LEVEL_DISTANCE = 100;
 // geometry did not change are not touched.
 //
 // Interaction is reported through `handlers`; the view holds no model state:
-//   onNodeDoubleClick(viewNode)       a feature was double-clicked
+//   onNodeClick(viewNode)             a feature was clicked (not after a drag)
 //   onIndicatorClick(viewNode)        a hidden-siblings indicator was clicked
 //   onNodeContextMenu(event, viewNode)
 //   onCanvasContextMenu(event)
@@ -31,6 +32,8 @@ export class TreeView {
     this.viewRoot = null;
     this.hover = new Set();   // names highlighted while the mouse is over a constraint
     this.pinned = new Set();  // names highlighted until cleared
+    this.search = new Set();  // names matching the search box (shown like hover)
+    this.tentative = new Set(); // paths shown only temporarily (drawn faint)
 
     const measure = createTextMeasurer();
     const widths = new Map();
@@ -191,9 +194,7 @@ export class TreeView {
       .join(enter => enter.append('g')
         .on('click', (event, d) => {
           if (isIndicator(d)) handlers.onIndicatorClick?.(d.data);
-        })
-        .on('dblclick', (event, d) => {
-          if (!isIndicator(d)) handlers.onNodeDoubleClick?.(d.data);
+          else handlers.onNodeClick?.(d.data);
         })
         .on('contextmenu', (event, d) => {
           if (!isIndicator(d)) handlers.onNodeContextMenu?.(event, d.data);
@@ -305,6 +306,12 @@ export class TreeView {
     this.applyHighlights();
   }
 
+  // Highlight of the search matches, independent of hover and pinning
+  setSearchMatches(featureNames) {
+    this.search = new Set(featureNames);
+    this.applyHighlights();
+  }
+
   // Highlight that stays until clearPinned()
   pinHighlight(featureNames) {
     this.pinned = new Set(featureNames);
@@ -327,13 +334,21 @@ export class TreeView {
     else this.applyHighlights();
   }
 
+  // The paths drawn faint because they are only open temporarily; set before render()
+  setTentative(paths) {
+    this.tentative = paths;
+  }
+
   applyHighlights() {
-    const { hover, pinned } = this;
+    const { pinned, tentative } = this;
+
+    const hover = new Set([...this.hover, ...this.search]);
     const contains = (names, n) => names.has(n.name) || (n.children ?? []).some(c => contains(names, c));
     this.layers.nodes.selectAll('g.fme-node').each(function (d) {
       const name = d.data.model.name;
       this.classList.toggle('fme-hover', hover.has(name));
       this.classList.toggle('fme-pinned', pinned.has(name));
+      this.classList.toggle('fme-tentative', tentative.has(d.data.path));
       if (hover.has(name) || pinned.has(name)) this.parentNode.appendChild(this); // draw above its neighbours
     });
     this.layers.badges.selectAll('g.fme-badge').each(function (d) {
@@ -345,26 +360,36 @@ export class TreeView {
   // Runs `build` with all highlights off and animations settled (for exports, which
   // must contain neither highlights nor half-moved elements)
   withoutHighlights(build) {
-    const { hover, pinned } = this;
+    const { hover, pinned, search, tentative } = this;
     this.hover = new Set();
     this.pinned = new Set();
+    this.search = new Set();
+    this.tentative = new Set();
     this.relayout({ animate: false, force: true });
     try {
       return build();
     } finally {
       this.hover = hover;
       this.pinned = pinned;
+      this.search = search;
+      this.tentative = tentative;
       this.relayout({ animate: false });
     }
   }
 
-  // Pans (keeping the zoom) so the highlighted features are in view
+  // Pans (keeping the zoom) so the highlighted features are in view, each together with its
+  // parent (the nearest drawn ancestor) so the context is never off screen
   // `bottomInset`: height covered by overlays at the bottom of the container
-  focusHighlighted({ bottomInset = 0 } = {}) {
+  // `avoid`: viewport rectangles of other overlays (the search box) that must not cover them
+  focusHighlighted({ bottomInset = 0, avoid = [] } = {}) {
     const boxes = [];
     const wanted = new Set([...this.hover, ...this.pinned]);
     this.layers.nodes.selectAll('g.fme-node').each(d => {
-      if (wanted.has(d.data.model.name)) boxes.push(d);
+      if (!wanted.has(d.data.model.name)) return;
+      boxes.push(d);
+      let parent = d.parent;
+      while (parent && !parent.data.model) parent = parent.parent;
+      if (parent) boxes.push(parent);
     });
     if (!boxes.length) return;
     const left = Math.min(...boxes.map(d => d.x - d.width * d.scale / 2));
@@ -376,10 +401,17 @@ export class TreeView {
     const margin = 40;
     const inView = this.transform.applyX(left) >= margin && this.transform.applyX(right) <= view.width - margin
       && this.transform.applyY(top) >= margin && this.transform.applyY(bottom) <= view.height - margin;
-    if (inView) return;
-    const target = d3.zoomIdentity
+    const origin = this.svgNode.getBoundingClientRect();
+    const covering = t => avoid.find(r => (
+      origin.left + t.applyX(right) > r.left && origin.left + t.applyX(left) < r.right
+      && origin.top + t.applyY(bottom) > r.top && origin.top + t.applyY(top) < r.bottom
+    ));
+    if (inView && !covering(this.transform)) return;
+    let target = d3.zoomIdentity
       .translate(view.width / 2 - k * (left + right) / 2, view.height / 2 - k * (top + bottom) / 2)
       .scale(k);
+    const cover = covering(target);
+    if (cover) target = d3.zoomIdentity.translate(target.x + cover.right + margin - (origin.left + target.applyX(left)), target.y).scale(k);
     this.svg.transition().duration(400).call(this.zoom.transform, target);
   }
 }
@@ -433,7 +465,7 @@ function drawFeature(g, d) {
 function drawGap(g, { count, names }) {
   g.attr('class', 'node fme-indicator-node fme-noselect fme-gap-indicator');
   g.selectAll('*').remove();
-  g.append('title').text(`${count} level${count === 1 ? '' : 's'} not shown: ${names.join(' › ')}. Click to expand.`);
+  g.append('title').text(t('gap.title', { count, names: names.join(' › ') }));
   g.append('rect').attr('class', 'fme-gap-hit').attr('x', -RECT_HEIGHT / 2).attr('y', -RECT_HEIGHT / 2)
     .attr('width', RECT_HEIGHT).attr('height', RECT_HEIGHT);
   [-8, 0, 8].forEach(y => g.append('circle').attr('cy', y).attr('r', 2.2));

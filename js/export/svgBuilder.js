@@ -1,4 +1,5 @@
 import { formatConstraint } from '../model/constraintFormat.js';
+import { t } from '../i18n/i18n.js';
 
 // Builds a standalone SVG of the diagram as shown on screen: tree, constraints
 // below it and optionally the legend. Styles are resolved and inlined, because
@@ -117,7 +118,7 @@ function buildConstraintsExport(constraints, look, maxWidth) {
     width = Math.max(width, indent * charWidth + measureTextWidth(text, look.family, look.size));
     y += lineHeight;
   };
-  addLine('Constraints', 0, 'bold');
+  addLine(t('constraints.title'), 0, 'bold');
   constraints.forEach(constraint => {
     y += gap;
     formatConstraint(constraint, maxChars).forEach(line => addLine(line.text, line.indent));

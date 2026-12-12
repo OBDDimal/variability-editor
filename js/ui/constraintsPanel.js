@@ -1,5 +1,6 @@
 import panelHtml from './constraintsPanel.html?raw';
 import { fromHtml } from './template.js';
+import { t } from '../i18n/i18n.js';
 import { boxStyle } from './boxStyle.js';
 import { fillSelect } from './form.js';
 import { constraintLabel, featureNamesIn } from '../model/constraints.js';
@@ -7,18 +8,13 @@ import { constraintMetrics, formatConstraint } from '../model/constraintFormat.j
 
 const COLUMNS = [
   { key: 'index', title: '#', numeric: true },
-  { key: 'label', title: 'Constraint' },
-  { key: 'size', title: 'Size', numeric: true, hint: 'Operators and operands' },
-  { key: 'features', title: 'Features', numeric: true, hint: 'Distinct features' },
-  { key: 'depth', title: 'Depth', numeric: true, hint: 'Operator nesting depth' }
+  { key: 'label' },
+  { key: 'size', numeric: true, hint: true },
+  { key: 'features', numeric: true, hint: true },
+  { key: 'depth', numeric: true, hint: true }
 ];
 
-const FILTERS = [
-  { id: 'all', label: 'All constraints' },
-  { id: 'any-visible', label: 'Any feature visible' },
-  { id: 'all-visible', label: 'All features visible' },
-  { id: 'some-hidden', label: 'Some feature hidden' }
-];
+const FILTERS = ['all', 'any-visible', 'all-visible', 'some-hidden'];
 
 const FIXED_COLUMNS_WIDTH = 48 + 3 * 72 + 32; // px taken by the numeric columns and padding
 
@@ -42,13 +38,13 @@ export class ConstraintsPanel {
     this.element.id = 'fme-constraints-panel';
     this.element.className = 'fme-constraints-panel';
     this.element.append(fromHtml(panelHtml));
-    fillSelect(this.element.querySelector('.fme-constraints-filter'), FILTERS);
+    fillSelect(this.element.querySelector('.fme-constraints-filter'), FILTERS.map(id => ({ id, label: t(`constraints.filter.${id}`) })));
     this.element.querySelector('thead tr').append(...COLUMNS.map(column => {
       const th = document.createElement('th');
       th.dataset.key = column.key;
       th.classList.toggle('numeric', !!column.numeric);
-      th.title = column.hint ?? 'Sort';
-      th.textContent = column.title;
+      th.title = column.hint ? t(`constraints.column.${column.key}.hint`) : t('constraints.sort');
+      th.textContent = column.key === 'index' ? '#' : t(`constraints.column.${column.key}`);
       return th;
     }));
     container.appendChild(this.element);
@@ -187,7 +183,7 @@ export class ConstraintsPanel {
       th.dataset.sorted = th.dataset.key === key ? (direction === 1 ? 'asc' : 'desc') : '';
     });
     this.countLabel.textContent = this.rows.length
-      ? `(${rows.length === this.rows.length ? rows.length : `${rows.length} of ${this.rows.length}`})`
+      ? (rows.length === this.rows.length ? t('constraints.count', { count: rows.length }) : t('constraints.countOf', { shown: rows.length, total: this.rows.length }))
       : '';
 
     const fragment = document.createDocumentFragment();
@@ -196,7 +192,7 @@ export class ConstraintsPanel {
       const td = document.createElement('td');
       td.colSpan = COLUMNS.length;
       td.className = 'fme-constraints-empty';
-      td.textContent = this.rows.length ? 'No constraint matches.' : 'This model has no constraints.';
+      td.textContent = this.rows.length ? t('constraints.noMatch') : t('constraints.none');
       tr.appendChild(td);
       fragment.appendChild(tr);
     }

@@ -1,5 +1,6 @@
 import saveHtml from './saveDialog.html?raw';
 import { fromHtml } from './template.js';
+import { t } from '../i18n/i18n.js';
 import { openModal } from './modal.js';
 import { fillSelect } from './form.js';
 import { FORMATS } from '../io/formats.js';
@@ -15,9 +16,9 @@ export function openSaveDialog({ format, meta, onSave }) {
 
   fillSelect(formatSelect, FORMATS, format);
 
-  const inputs = META_FIELDS.map(({ key, label, multiline }) => {
+  const inputs = META_FIELDS.map(({ key, labelKey, multiline }) => {
     const wrapper = document.createElement('label');
-    wrapper.append(label);
+    wrapper.append(t(labelKey));
     const input = document.createElement(multiline ? 'textarea' : 'input');
     input.name = key;
     input.value = meta[key] ?? '';
@@ -30,15 +31,16 @@ export function openSaveDialog({ format, meta, onSave }) {
 
   // Say what the chosen format can store
   const showNote = () => {
-    note.textContent = FORMATS.find(f => f.id === formatSelect.value).metaNote ?? '';
+    const { metaNote } = FORMATS.find(f => f.id === formatSelect.value);
+    note.textContent = metaNote ? t(metaNote) : '';
   };
   formatSelect.addEventListener('change', showNote);
   showNote();
 
   openModal({
-    title: 'Save as',
+    title: t('save.title'),
     body,
-    confirmLabel: 'Save',
+    confirmLabel: t('save.confirm'),
     onConfirm: close => {
       close();
       onSave({ format: formatSelect.value, meta: cleanMeta(Object.fromEntries(inputs.map(input => [input.name, input.value]))) });

@@ -1,8 +1,8 @@
 // Descriptive information about a model as a whole, as plain text.
 export const META_FIELDS = [
-  { key: 'name', label: 'Name' },
-  { key: 'author', label: 'Author' },
-  { key: 'description', label: 'Description', multiline: true }
+  { key: 'name', labelKey: 'meta.name' },
+  { key: 'author', labelKey: 'meta.author' },
+  { key: 'description', labelKey: 'meta.description', multiline: true }
 ];
 
 // Only the known fields, as trimmed non-empty strings. Accepts anything (e.g. parsed JSON).

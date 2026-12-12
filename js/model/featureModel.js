@@ -1,6 +1,7 @@
 import { ROOT_PATH, childPath, parentOf, getNodeByPath } from './paths.js';
 import { renameInConstraint } from './constraints.js';
 import { cleanMeta } from './meta.js';
+import { t } from '../i18n/i18n.js';
 
 // The feature model: a tree of plain objects ({ name, type, abstract, attr, children }),
 // a list of constraint strings and `meta` (name, author, description of the model).
@@ -50,6 +51,17 @@ export class FeatureModel {
     return node.name === name || (node.children ?? []).some(child => this.contains(name, child));
   }
 
+  // All features, depth-first: { name, depth (root is 0), abstract }
+  features() {
+    const list = [];
+    const walk = (node, depth) => {
+      list.push({ name: node.name, depth, abstract: !!node.abstract });
+      node.children?.forEach(child => walk(child, depth + 1));
+    };
+    walk(this.root, 0);
+    return list;
+  }
+
   // Map of feature name -> path for the given names (one pass over the tree)
   pathsOf(names) {
     const wanted = new Set(names);
@@ -66,9 +78,9 @@ export class FeatureModel {
   // Names are unique model-wide because constraints refer to features by name.
   validateName(path, rawName) {
     const name = rawName.trim();
-    if (!name) return 'The name must not be empty.';
-    if (/['\u0000-\u001f]/.test(name)) return "The name must not contain quotes (') or control characters.";
-    if (name !== this.get(path).name && this.contains(name)) return `A feature named "${name}" already exists.`;
+    if (!name) return t('validate.empty');
+    if (/['\u0000-\u001f]/.test(name)) return t('validate.characters');
+    if (name !== this.get(path).name && this.contains(name)) return t('validate.exists', { name });
     return null;
   }
 
@@ -95,7 +107,7 @@ export class FeatureModel {
   // or/xor apply to the whole sibling group. mandatory/optional only exist
   // below an and-group, so a group is dissolved into optional features first.
   setType(path, type) {
-    if (!this.canChangeType(path, type)) throw new Error(`Cannot change the type of "${path}" to ${type}.`);
+    if (!this.canChangeType(path, type)) throw new Error(t('error.setType', { path, type }));
     const node = this.get(path);
     const siblings = this.parent(path).children;
     if (type === 'or' || type === 'xor') {

@@ -99,6 +99,67 @@ export class ViewState {
     return true;
   }
 
+  // Makes the node at `path` drawn as a node of its own, unfolding everything above it:
+  // collapsed ancestors are expanded, elided levels restored, hidden siblings shown.
+  unfoldTo(root, path) {
+    let node = root;
+    let nodePath = ROOT_PATH;
+    for (const name of path.split(PATH_SEP).slice(1)) {
+      this.collapsed.delete(nodePath);
+      this.elided.delete(nodePath);
+      const idx = node.children.findIndex(child => child.name === name);
+      const groupIdx = this.hiddenGroups(nodePath).findIndex(group => group.includes(idx));
+      if (groupIdx >= 0) this.unhideGroup(nodePath, groupIdx);
+      node = node.children[idx];
+      nodePath = childPath(nodePath, name);
+    }
+    this.elided.delete(nodePath);
+  }
+
+  // Makes the children of the node at `path` visible: it is expanded and none of its
+  // children is hidden or elided
+  unfoldAround(root, path) {
+    this.collapsed.delete(path);
+    this.hidden.delete(path);
+    getNodeByPath(root, path).children?.forEach(child => this.elided.delete(childPath(path, child.name)));
+  }
+
+  // What `unfoldAround` is about to change at `path`, for `restoreAround`
+  snapshotAround(root, path) {
+    return {
+      collapsed: this.collapsed.has(path),
+      hidden: this.hiddenGroups(path).map(group => [...group]),
+      elided: (getNodeByPath(root, path).children ?? []).map(child => childPath(path, child.name)).filter(p => this.elided.has(p))
+    };
+  }
+
+  restoreAround(path, { collapsed, hidden, elided }) {
+    if (collapsed) this.collapsed.add(path);
+    else this.collapsed.delete(path);
+    this.storeGroups(path, hidden);
+    elided.forEach(p => this.elided.add(p));
+  }
+
+  // Edits a snapshot (see snapshotAround) of the node at `path` so that restoring it keeps
+  // the child `childName` visible: the node stays expanded and that child is neither
+  // hidden nor elided; its siblings are hidden or shown as the snapshot had them.
+  keepChildVisible(root, path, snapshot, childName) {
+    const { children } = getNodeByPath(root, path);
+    const idx = children.findIndex(child => child.name === childName);
+    // A collapsed node that is expanded now shows all its children: the others stay hidden
+    const hidden = new Set(snapshot.hidden.flat());
+    if (snapshot.collapsed) children.forEach((_, i) => hidden.add(i));
+    hidden.delete(idx);
+    snapshot.collapsed = false;
+    snapshot.hidden = [];
+    for (const i of [...hidden].sort((x, y) => x - y)) {
+      const last = snapshot.hidden[snapshot.hidden.length - 1];
+      if (last && last[last.length - 1] === i - 1) last.push(i);
+      else snapshot.hidden.push([i]);
+    }
+    snapshot.elided = snapshot.elided.filter(p => p !== childPath(path, childName));
+  }
+
   // Makes all the given features visible while unfolding as little as possible.
   // Ancestors that are not shown yet and only lead to one feature are elided (dots)
   // instead of being expanded; everything already visible stays as it is.

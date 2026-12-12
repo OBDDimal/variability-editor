@@ -18,7 +18,8 @@ export function showContextMenu(event, entries) {
   showMenu(entries, { x: event.clientX, y: event.clientY });
 }
 
-// entries: { label, action, disabled, checked, submenu: [...] } or { separator: true }
+// entries: { label, action, disabled, checked, pin, submenu: [...] } or { separator: true }
+// `pin` shows a pin icon in place of the check mark, drawn solid while `checked`.
 // Highlighting follows the mouse and the keyboard alike; submenus are open
 // exactly while their row is on the highlighted path.
 // `onClose` is called when the menu closes, whatever the reason.
@@ -44,7 +45,11 @@ export function showMenu(entries, { x, y, onClose }) {
         .attr('class', 'menu-item' + (item.disabled ? ' disabled' : ''))
         .attr('role', 'menuitem')
         .attr('aria-disabled', item.disabled ? 'true' : null);
-      rowEl.append('span').attr('class', 'menu-check').text(item.checked ? '✓' : '');
+      if (item.pin) {
+        rowEl.classed('menu-pin', true).classed('pinned', !!item.checked);
+        rowEl.append('span').attr('class', 'menu-check').append('svg').attr('viewBox', '0 0 16 16').attr('class', 'menu-pin-icon')
+          .append('path').attr('d', 'M9.5 1.5l5 5-2 .5-2.5 2.5.5 3-1 1-3-3-4.5 4.5-.5-.5L6 9.5l-3-3 1-1 3 .5L9.5 3.5z');
+      } else rowEl.append('span').attr('class', 'menu-check').text(item.checked ? '✓' : '');
       rowEl.append('span').attr('class', 'menu-label').text(item.label);
       const row = { item, el: rowEl, submenu: null };
       if (item.submenu) {

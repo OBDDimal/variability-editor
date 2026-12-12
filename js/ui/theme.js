@@ -1,9 +1,14 @@
 // Themes are CSS variable sets selected by a class on <body>; the default has none
-export const THEMES = [
-  { id: 'featureide', label: 'FeatureIDE', className: 'fme-featureide-theme' },
-  { id: 'nge', label: 'Neon Genesis Evangelion', className: 'fme-nge-theme' },
-  { id: 'kandinsky', label: 'Kandinsky-inspired', className: null }
+import { t } from '../i18n/i18n.js';
+
+const THEMES = [
+  { id: 'featureide', className: 'fme-featureide-theme' },
+  { id: 'nge', className: 'fme-nge-theme' },
+  { id: 'kandinsky', className: null }
 ];
+
+// The themes as { id, label } options for menus and selects
+export const themeOptions = () => THEMES.map(({ id }) => ({ id, label: t(`theme.${id}`) }));
 
 export function currentTheme() {
   return THEMES.find(({ className }) => className && document.body.classList.contains(className))?.id ?? 'kandinsky';

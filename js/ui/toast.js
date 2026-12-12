@@ -1,3 +1,4 @@
+import { t } from '../i18n/i18n.js';
 const DURATION = { success: 4000, info: 4000, error: 7000 };
 const MAX_VISIBLE = 4;
 const LEAVE_MS = 200;
@@ -29,7 +30,7 @@ export function showToast(message, { type = 'success' } = {}) {
   const close = document.createElement('button');
   close.className = 'fme-toast-close';
   close.type = 'button';
-  close.setAttribute('aria-label', 'Dismiss');
+  close.setAttribute('aria-label', t('toast.dismiss'));
   close.textContent = '×';
 
   toast.append(text, close);

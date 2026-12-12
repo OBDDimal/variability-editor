@@ -1,3 +1,5 @@
+import { t } from '../i18n/i18n.js';
+
 // FeatureIDE model.xml -> internal model ({ features, constraints, meta }).
 //
 // Element tags in <struct> describe the feature's own child relation:
@@ -9,9 +11,9 @@ const STRUCT_TAGS = ['and', 'or', 'alt', 'feature'];
 
 export function parseFeatureIDE(xmlText) {
   const xml = new DOMParser().parseFromString(xmlText, 'application/xml');
-  if (xml.querySelector('parsererror')) throw new Error('Model is not valid XML.');
+  if (xml.querySelector('parsererror')) throw new Error(t('error.invalidXml'));
   const structRoot = xml.querySelector('struct > *');
-  if (!structRoot) throw new Error('Model has no <struct> element.');
+  if (!structRoot) throw new Error(t('error.noStruct'));
   const features = parseStruct(structRoot, 'and');
   features.type = 'mandatory';
   // FeatureIDE keeps free text about a model as lines in <comments>

@@ -1,4 +1,5 @@
 import { parseConstraint } from '../model/constraintFormat.js';
+import { t } from '../i18n/i18n.js';
 
 // Internal model ({ features, constraints }) -> FeatureIDE model.xml.
 // Returns { text, warnings }. Not everything can be expressed: FeatureIDE has one
@@ -33,14 +34,14 @@ function nest(tag, operands) {
 
 export function serializeFeatureIDE({ features, constraints = [], meta = {} }) {
   const warnings = [];
-  if (meta.name || meta.author) warnings.push('FeatureIDE XML has no place for the name and author; they were not saved.');
+  if (meta.name || meta.author) warnings.push(t('warn.featureideMeta'));
   const lines = ['<?xml version="1.0" encoding="UTF-8" standalone="no"?>', '<featureModel>', '\t<properties/>', '\t<struct>'];
 
   const struct = (node, depth, parentTag) => {
     const hasChildren = !!node.children?.length;
     const tag = hasChildren ? groupTag(node) : 'feature';
     if (hasChildren && tag === 'and' && node.children.some(child => child.type === 'or' || child.type === 'xor')) {
-      warnings.push(`The children of "${node.name}" mix group kinds; the or/alternative ones became optional.`);
+      warnings.push(t('warn.mixedGroups', { name: node.name }));
     }
     const attributes = [];
     if (node.abstract) attributes.push('abstract="true"');
@@ -67,7 +68,7 @@ export function serializeFeatureIDE({ features, constraints = [], meta = {} }) {
       skipped++;
     }
   });
-  if (skipped) warnings.push(`${skipped} constraint${skipped === 1 ? '' : 's'} could not be converted and ${skipped === 1 ? 'was' : 'were'} left out.`);
+  if (skipped) warnings.push(t('warn.constraintsSkipped', { count: skipped }));
   if (rules.length) lines.push('\t<constraints>', ...rules, '\t</constraints>');
   else lines.push('\t<constraints/>');
   if (meta.description) {
