@@ -22,6 +22,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true # vendor/spur, the model counter
+      - uses: mymindstorm/setup-emsdk@v14
       - uses: actions/setup-node@v4
         with:
           node-version: 22

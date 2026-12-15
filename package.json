@@ -3,13 +3,18 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "assets": "node scripts/pyodide-assets.mjs && node scripts/spur-build.mjs",
+    "predev": "npm run assets",
     "dev": "vite",
+    "prebuild": "npm run assets",
     "build": "vite build",
     "preview": "vite preview",
+    "pretest": "npm run assets",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "d3": "^7.9.0",
+    "pyodide": "314.0.8",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {

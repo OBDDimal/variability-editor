@@ -22,5 +22,11 @@ export function fileMenu(app) {
 }
 
 export function analysisMenu(app) {
-  return [{ label: t('menu.computeFacts'), disabled: !app.editor, action: () => app.computeFacts() }];
+  return [
+    { label: t('facts.title'), disabled: !app.editor, action: () => app.computeFacts() },
+    { separator: true },
+    { label: t('analysis.section.sat'), disabled: !app.editor, action: () => app.recomputeAnalyses('sat', ['core', 'falseOptional']) },
+    { label: t('analysis.menu.atomicSets'), disabled: !app.editor, action: () => app.recomputeAnalyses('sat', ['atomicSets']) },
+    { label: t('analysis.section.counting'), disabled: !app.editor, action: () => app.recomputeAnalyses('counting', ['configurations', 'commonality']) }
+  ];
 }

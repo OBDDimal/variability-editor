@@ -9,6 +9,7 @@ const VERSION = 1;
 // The name of the file the model is written to in a format of FORMATS
 export const modelFileName = (name, format) => `${baseSegment(name)}.${format.extension}`;
 export const factLabelFileName = name => `${baseSegment(name)}-fact-label.json`;
+export const analysesFileName = name => `${baseSegment(name)}-analyses.json`;
 const baseSegment = name => safeSegment(name) || 'feature-model';
 
 // Writing and reading the contents of a project archive:

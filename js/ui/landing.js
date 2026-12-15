@@ -1,13 +1,17 @@
 import landingHtml from './landing.html?raw';
 import { fromHtml } from './template.js';
 import { enableTabs } from './tabs.js';
+import { modelList } from './modelList.js';
+import { COLLECTIONS } from './collections.js';
+import { formatSize } from './format.js';
 import { pickFile } from '../io/fileAccess.js';
 import { t } from '../i18n/i18n.js';
 
 // The page shown while no model is open. On top a URL field and a drop zone, which only
-// hand their input on; below, tabs with the previous projects and the examples.
+// hand their input on; below, tabs with the previous projects, the examples and the models of
+// public collections (see collections.js).
 //   examples: [{ name, url }]
-//   onUrl(url), onFile(file)
+//   onUrl(url, name?), onFile(file)
 //   onOpenProject(entry), onTakeOver(entry), onDeleteProject(entry)
 // Returns the page element; remove() takes it down, setProjects([{ name, updatedAt, size,
 // open }]) fills the tab of previous projects: those open in other tabs and the closed ones.
@@ -36,7 +40,14 @@ export function showLanding(container, { examples = [], error = '', onUrl, onFil
     if (file) onFile(file);
   });
 
-  enableTabs(root);
+  const abort = new AbortController(); // ends the listeners on the document
+  root.destroy = () => {
+    abort.abort();
+    root.remove();
+  };
+  const lists = new Map(Object.entries(COLLECTIONS).map(([id, collection]) =>
+    [id, modelList(root.querySelector(`#${id}`), { ...collection(), onUrl, signal: abort.signal })]));
+  enableTabs(root, { onSelect: tab => lists.get(tab.getAttribute('aria-controls'))?.() });
 
   const span = (className, text) => {
     const element = document.createElement('span');
@@ -69,7 +80,7 @@ export function showLanding(container, { examples = [], error = '', onUrl, onFil
   };
 
   root.querySelector('.fme-landing-examples').append(...examples.map(({ name, url }) =>
-    listItem({ name, detail: shortUrl(url), hint: url, onOpen: () => onUrl(url) })));
+    listItem({ name, detail: shortUrl(url), hint: url, onOpen: () => onUrl(url, name) })));
 
   const fillList = (section, entries, onOpen, onDelete) => {
     section.hidden = !entries.length;
@@ -97,9 +108,4 @@ function shortUrl(url) {
   const { host, pathname } = new URL(url, location.href);
   const parts = pathname.split('/').filter(Boolean);
   return [host, ...(parts.length > 2 ? ['…', ...parts.slice(-2)] : parts)].join('/');
-}
-
-function formatSize(bytes) {
-  const [unit, factor] = bytes < 1024 * 1024 ? ['kilobyte', 1024] : ['megabyte', 1024 * 1024];
-  return new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit, maximumFractionDigits: 1 }).format(bytes / factor);
 }

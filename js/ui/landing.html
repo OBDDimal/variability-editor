@@ -12,6 +12,8 @@
     <div class="fme-tablist" role="tablist">
       <button type="button" class="fme-tab" role="tab" id="fme-tab-previous" aria-controls="fme-panel-previous" data-i18n="landing.previous"></button>
       <button type="button" class="fme-tab" role="tab" id="fme-tab-examples" aria-controls="fme-panel-examples" data-i18n="landing.examples"></button>
+      <button type="button" class="fme-tab" role="tab" id="fme-tab-featureide" aria-controls="fme-panel-featureide" data-i18n="featureide.tab"></button>
+      <button type="button" class="fme-tab" role="tab" id="fme-tab-benchmark" aria-controls="fme-panel-benchmark" data-i18n="benchmark.tab"></button>
     </div>
     <div class="fme-tabpanel" role="tabpanel" id="fme-panel-previous" aria-labelledby="fme-tab-previous">
       <p class="fme-landing-empty" data-i18n="landing.noPrevious" hidden></p>
@@ -26,6 +28,25 @@
     </div>
     <div class="fme-tabpanel" role="tabpanel" id="fme-panel-examples" aria-labelledby="fme-tab-examples">
       <ul class="fme-project-list fme-landing-examples"></ul>
+    </div>
+    <div class="fme-tabpanel fme-models" role="tabpanel" id="fme-panel-benchmark" aria-labelledby="fme-tab-benchmark">
+      <p class="fme-models-about">
+        <a href="https://doi.org/10.1145/3646548.3672590" target="_blank" rel="noopener noreferrer" data-i18n="models.paper"></a>
+        <a href="https://github.com/SoftVarE-Group/feature-model-benchmark" target="_blank" rel="noopener noreferrer" data-i18n="models.repository"></a>
+        <span class="fme-models-count"></span>
+      </p>
+      <div class="fme-models-toolbar"></div>
+      <p class="fme-models-status" role="status" hidden></p>
+      <div class="fme-models-scroll"></div>
+    </div>
+    <div class="fme-tabpanel fme-models" role="tabpanel" id="fme-panel-featureide" aria-labelledby="fme-tab-featureide">
+      <p class="fme-models-about">
+        <a href="https://github.com/FeatureIDE/FeatureIDE/tree/develop/plugins/de.ovgu.featureide.examples/featureide_examples" target="_blank" rel="noopener noreferrer" data-i18n="models.repository"></a>
+        <span class="fme-models-count"></span>
+      </p>
+      <div class="fme-models-toolbar"></div>
+      <p class="fme-models-status" role="status" hidden></p>
+      <div class="fme-models-scroll"></div>
     </div>
   </div>
 </div>

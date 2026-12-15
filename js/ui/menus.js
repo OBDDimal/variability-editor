@@ -76,13 +76,19 @@ export function canvasMenu(editor) {
   return viewActions(editor);
 }
 
-export function constraintMenu(editor, constraint) {
-  const names = featureNamesIn(constraint);
+// What can be done with some features, e.g. an atomic set; `copy`: further things to copy
+export function featuresMenu(editor, names, copy = []) {
   return [
     { label: t('constraint.show'), action: () => editor.revealFeatures(names) },
     { label: t('constraint.focus'), action: () => editor.focusFeatures(names) },
     { separator: true },
-    { label: t('constraint.copy'), action: () => editor.copyText(constraintLabel(constraint), 'toast.copied.constraint') },
+    ...copy,
     { label: t('constraint.copyNames'), action: () => editor.copyText(names.join('\n'), 'toast.copied.names') }
   ];
+}
+
+export function constraintMenu(editor, constraint) {
+  return featuresMenu(editor, featureNamesIn(constraint), [
+    { label: t('constraint.copy'), action: () => editor.copyText(constraintLabel(constraint), 'toast.copied.constraint') }
+  ]);
 }

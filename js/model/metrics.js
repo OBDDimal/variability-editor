@@ -64,9 +64,15 @@ export class MetricsCache {
   }
 }
 
-// The metrics as plain data, for a file: { <id>: { value, ratio?, parts? } }
+// Raised when metrics are added or counted differently, so that stored ones are computed anew
+export const METRICS_VERSION = 1;
+
+// The metrics as plain data, for a file: { <id>: { value, ratio?, parts? } }, and back
 export const metricsData = metrics => Object.fromEntries(metrics.map(({ id, value, ratio, children }) =>
   [id, { value, ...(ratio !== undefined && { ratio }), ...(children && { parts: metricsData(children) }) }]));
+
+export const metricsFromData = data => Object.entries(data).map(([id, { value, ratio, parts }]) =>
+  ({ id, value, ...(ratio !== undefined && { ratio }), ...(parts && { children: metricsFromData(parts) }) }));
 
 const metric = (id, value, children) => ({ id, value, ...(children && { children }) });
 const part = (id, value, whole, children) => ({ ...metric(id, value, children), ratio: whole ? value / whole : 0 });

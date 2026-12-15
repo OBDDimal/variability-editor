@@ -1,0 +1,3 @@
+[submodule "vendor/spur"]
+	path = vendor/spur
+	url = ../spur.git

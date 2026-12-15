@@ -142,3 +142,7 @@ dist
 .svelte-kit
 
 # End of https://www.toptal.com/developers/gitignore/api/node
+
+# Python runtime and packages, put there by scripts/pyodide-assets.mjs
+public/pyodide/
+__pycache__/

@@ -91,9 +91,9 @@ test('meta information round-trips through JSON and is limited by FeatureIDE', a
   assert.deepEqual(withMeta.meta, {});
 });
 
-test('a project is named by its meta data, its file, or for model.xml its root feature', () => {
+test('a project is named by its meta data, else by its file', () => {
   const data = { features: { name: 'BerkeleyDb' } };
   assert.equal(documentName('car', data), 'car');
-  assert.equal(documentName('Model', data), 'BerkeleyDb');
+  assert.equal(documentName('model', data), 'model');
   assert.equal(documentName('car', { ...data, meta: { name: 'My car' } }), 'My car');
 });

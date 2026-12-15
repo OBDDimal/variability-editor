@@ -1,5 +1,6 @@
 import { t } from '../i18n/i18n.js';
-import { createSearchBar, menuOption } from './searchBar.js';
+import { createSearchBar, menuOption, searchWords, marked } from './searchBar.js';
+import { formatPercent } from './format.js';
 
 const HINTS = ['abstract', 'compound', 'top', 'solitary', 'grouped', 'relationships', 'groups', 'depth',
   'branching', 'simple', 'requires', 'excludes', 'pseudo', 'strict', 'unreadable', 'ecr', 'avgPerFeature'];
@@ -32,7 +33,7 @@ export class FactLabel {
       onHideZero?.(this.hideZero);
       this.render();
     });
-    element.querySelector('.fme-facts-toolbar').append(bar.element);
+    element.querySelector('.fme-sidebar-toolbar').append(bar.element);
   }
 
   // What of `metrics` the filter leaves
@@ -97,38 +98,15 @@ export class FactLabel {
       return span;
     };
     const locale = document.documentElement.lang;
-    const digits = ratio === 0 || ratio === 1 ? 0 : 1; // one decimal, but plain 0% and 100%
     item.append(name, number(value.toLocaleString(locale)),
-      number(ratio === undefined ? '' : `(${ratio.toLocaleString(locale, { style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits })})`));
+      number(ratio === undefined ? '' : `(${formatPercent(ratio)})`));
     return item;
   }
 
   render() {
-    const words = this.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = searchWords(this.input.value);
     const rows = this.rows(this.metrics, words);
     this.list.replaceChildren(...rows);
     this.empty.hidden = rows.length > 0;
   }
-}
-
-// `text` as nodes, the first occurrence of each word marked
-function marked(text, words) {
-  const lower = text.toLowerCase();
-  const inMatch = new Array(text.length).fill(false);
-  for (const word of words) {
-    const at = lower.indexOf(word);
-    if (at >= 0) inMatch.fill(true, at, at + word.length);
-  }
-  const nodes = [];
-  for (let start = 0, end; start < text.length; start = end) {
-    for (end = start + 1; end < text.length && inMatch[end] === inMatch[start]; end++);
-    const piece = text.slice(start, end);
-    if (!inMatch[start]) nodes.push(piece);
-    else {
-      const mark = document.createElement('mark');
-      mark.textContent = piece;
-      nodes.push(mark);
-    }
-  }
-  return nodes;
 }

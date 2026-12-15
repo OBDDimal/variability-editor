@@ -8,7 +8,7 @@ import { hideBadgeTooltip } from './render/badges.js';
 import { FeatureSearch } from './ui/featureSearch.js';
 import { ConstraintsPanel } from './ui/constraintsPanel.js';
 import { showContextMenu, closeContextMenus } from './ui/contextMenu.js';
-import { nodeMenu, canvasMenu, constraintMenu } from './ui/menus.js';
+import { nodeMenu, canvasMenu, constraintMenu, featuresMenu } from './ui/menus.js';
 import { showRenameInput, closeRenameInput } from './ui/renameInput.js';
 import { showToast } from './ui/toast.js';
 import { createSettings } from './storage/settings.js';
@@ -55,8 +55,8 @@ export class FeatureModelEditor {
       onPlace: placement => this.settings.set('legend', placement)
     });
     this.constraintsPanel = new ConstraintsPanel(container, {
-      onHover: names => this.treeView.highlight(names),
-      onLeave: () => this.treeView.clearHighlights(),
+      onHover: names => this.highlight(names),
+      onLeave: () => this.clearHover(),
       onContextMenu: (event, constraint) => showContextMenu(event, constraintMenu(this, constraint)),
       initial: this.settings.get('constraints') ?? {},
       onSettings: settings => this.settings.set('constraints', settings)
@@ -111,7 +111,7 @@ export class FeatureModelEditor {
     this.treeView.setTentative(this.tentative);
     this.treeView.render(viewRoot, options);
     this.legend.update(viewRoot);
-    this.legend.place(this.treeView.svgNode);
+    this.legend.place(this.treeView);
     this.legend.avoidOverlap(this.treeView);
     const visible = new Set();
     walkViewTree(viewRoot, ({ model }) => model && visible.add(model.name));
@@ -145,6 +145,20 @@ export class FeatureModelEditor {
   }
 
   // --- Commands ---
+
+  // What a row of a table points at is highlighted while the mouse is over it
+  highlight(names) {
+    this.treeView.highlight(names);
+  }
+
+  clearHover() {
+    this.treeView.clearHighlights();
+  }
+
+  // The context menu of some features, e.g. an atomic set
+  showFeaturesMenu(event, names) {
+    showContextMenu(event, featuresMenu(this, names));
+  }
 
   // A feature is pinned when it and its children are shown for good: it is not faint, not
   // collapsed, and its children are not open only because navigation is on it

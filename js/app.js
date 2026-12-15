@@ -12,11 +12,13 @@ import { openSaveDialog } from './ui/saveDialog.js';
 import { openShareDialog } from './ui/shareDialog.js';
 import { isEncodedModel, decodeModel, shareLink } from './io/shareLink.js';
 import { createZip, readZip } from './io/zip.js';
-import { projectEntries, readProject } from './io/projectArchive.js';
+import { projectEntries, readProject, analysesFileName, factLabelFileName } from './io/projectArchive.js';
 import { fileGroups } from './io/fileGroups.js';
-import { modelRevision } from './model/revision.js';
-import { metricsData } from './model/metrics.js';
+import { modelRevision, isStale } from './model/revision.js';
+import { metricsData, metricsFromData, METRICS_VERSION } from './model/metrics.js';
 import { MetricsClient } from './worker/metricsClient.js';
+import { AnalysisClient, startCountingWorker } from './worker/analysisClient.js';
+import { ModelAnalysis, analysisData, countingData, readCounting } from './model/analysis.js';
 import { Autosave } from './storage/autosave.js';
 import { confirmDialog, noticeDialog, closeModals } from './ui/modal.js';
 import { showToast } from './ui/toast.js';
@@ -34,6 +36,7 @@ const VIEW_SAVE_DELAY = 300; // ms; folding and navigating are saved in bunches
 const TAB_KEY = 'fme:project'; // sessionStorage: the project of this tab, kept across reloads
 const RELOAD_WAIT = 1000; // ms for the page before a reload to let go of its project
 const HANDOVER_WAIT = 3000; // ms for another tab to hand over before it is taken from it
+const COUNTING_TIMEOUT = 30; // s; model counting can take forever
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
@@ -70,6 +73,12 @@ export class App {
     this.editor = null;
     this.sidebar = null; // beside the editor
     this.metrics = null; // of the open model
+    this.analyses = null; // of the open model: { sat, counting }, each a ModelAnalysis
+    const indexURL = new URL('pyodide/', document.baseURI).href;
+    this.solvers = {
+      sat: new AnalysisClient({ indexURL }),
+      counting: new AnalysisClient({ indexURL, createWorker: startCountingWorker, timeout: COUNTING_TIMEOUT * 1000 })
+    };
     this.landing = null;
     this.dirty = false; // the model changed since it was opened or saved
     this.sourceUrl = null; // where the open model was loaded from, while it is still exactly that
@@ -148,12 +157,12 @@ export class App {
 
   showLanding(error = '') {
     this.menubar.classList.add('fme-menubar-bare');
-    this.landing?.remove();
+    this.landing?.destroy();
     this.landing = showLanding(this.workspace, {
       examples: EXAMPLES,
       error,
       accept: OPEN_ACCEPT,
-      onUrl: url => this.importFrom({ url }),
+      onUrl: (url, name) => this.importFrom({ url, name }),
       onFile: file => this.openFileObject(file),
       onOpenProject: entry => this.openProject(entry),
       onTakeOver: entry => this.takeOver(entry),
@@ -302,6 +311,8 @@ export class App {
     this.session?.removeItem(TAB_KEY);
     this.metrics?.destroy();
     this.metrics = null;
+    Object.values(this.analyses ?? {}).forEach(analysis => analysis.destroy());
+    this.analyses = null;
     this.editor?.destroy();
     this.editor = null;
     this.sidebar?.destroy();
@@ -343,7 +354,7 @@ export class App {
 
   // Puts a model into the editor without touching storage
   open(data, name, { view, sourceUrl = null, dirty = false }) {
-    this.landing?.remove();
+    this.landing?.destroy();
     this.landing = null;
     this.menubar.classList.remove('fme-menubar-bare');
     this.dirty = dirty;
@@ -352,7 +363,12 @@ export class App {
     this.sidebar = new Sidebar(this.main, {
       onOpenFile: entry => this.downloadFile(entry),
       initial: this.settings.get('sidebar') ?? {},
-      onSettings: settings => this.settings.set('sidebar', settings)
+      onSettings: settings => this.settings.set('sidebar', settings),
+      onRunAnalysis: section => this.runAnalyses(section),
+      countingTimeout: COUNTING_TIMEOUT,
+      onHoverFeatures: names => this.editor.highlight(names),
+      onLeaveFeatures: () => this.editor?.clearHover(),
+      onFeaturesMenu: (event, names) => this.editor.showFeaturesMenu(event, names)
     });
     this.editor = createEditor(this.workspace, data, {
       name,
@@ -361,13 +377,29 @@ export class App {
       leftInset: () => this.sidebar.coveredWidth,
       onViewChange: () => this.autosave?.schedule(VIEW_SAVE_DELAY)
     });
-    this.computeFacts();
-    this.editor.model.on('change', () => {
+    const analysis = (section, options) => new ModelAnalysis(this.editor.model, this.solvers[section], {
+      kind: section,
+      onChange: () => this.sidebar.setAnalysis(section, this.analyses[section].snapshot),
+      onStore: () => this.storeAnalyses(),
+      onReady: parts => this.announce(section, parts),
+      onError: message => showToast(t('toast.analysisFailed', { message }), { type: 'error' }),
+      ...options
+    });
+    this.analyses = {
+      sat: analysis('sat'),
+      counting: analysis('counting', {
+        read: readCounting,
+        onTimeout: () => showToast(t('analysis.timeout', { seconds: COUNTING_TIMEOUT }), { type: 'info' })
+      })
+    };
+    this.restoreResults();
+    this.editor.model.on('change', ({ kind }) => {
       this.dirty = true;
       this.sourceUrl = null; // the file no longer is the model
       this.autosave?.schedule();
       this.showName();
       this.showFacts(); // name and meta information; new metrics follow from the worker
+      if (kind === 'meta') this.storeFacts(); // otherwise the metrics say when they are there
       this.listFiles(); // stored results may be stale now
     });
     this.showName();
@@ -375,15 +407,18 @@ export class App {
     document.title = t('app.titleWithModel', { name, title: t('app.title') });
   }
 
-  // Computes the fact label from scratch, in a new worker: when a model is opened, and
-  // Analysis > (Re)compute Fact Label. The tab is greyed out until it is there.
-  computeFacts() {
+  // The fact label, in a new worker: when a model is opened, and Analysis > Fact Label.
+  // `metrics`: the stored ones of the model as it is, so none are computed; else the tab is
+  // greyed out until they are there.
+  computeFacts(metrics = null) {
     this.metrics?.destroy();
     this.sidebar.resetFacts();
-    let announced = false;
+    let announced = !!metrics;
     this.metrics = new MetricsClient(this.editor.model, {
+      metrics,
       onResult: () => {
         this.showFacts();
+        this.storeFacts();
         if (!announced) {
           const label = t('facts.title');
           showToast(t('toast.factsReady', { label }), { type: 'info', link: { text: label, onClick: () => this.sidebar?.openFacts() } });
@@ -392,6 +427,7 @@ export class App {
       },
       onError: message => showToast(t('toast.factsFailed', { message }), { type: 'error' })
     });
+    this.showFacts();
   }
 
   // What the fact label shows
@@ -402,8 +438,94 @@ export class App {
 
   // Once the first metrics are there
   showFacts() {
-    const { metrics } = this.metrics;
+    const metrics = this.metrics?.metrics;
     if (metrics) this.sidebar.setFacts(this.factLabel(metrics));
+  }
+
+  // The fact label's file: the model's information and name, and the metrics
+  factLabelText(metrics) {
+    const { name, meta } = this.factLabel(metrics);
+    return JSON.stringify({ ...meta, name, version: METRICS_VERSION, metrics: metricsData(metrics) }, null, 2) + '\n';
+  }
+
+  // Keeps the fact label with the project, so that opening it again computes nothing
+  storeFacts() {
+    if (!this.metrics?.current) return;
+    this.storeResult(factLabelFileName(this.editor.name), this.factLabelText(this.metrics.metrics));
+  }
+
+  // Writes what was computed from the model as it is now into a file of the project.
+  // Without storage there is no place for it.
+  async storeResult(path, data) {
+    const { editor, projectId, store } = this;
+    if (!projectId) return;
+    try {
+      // Before any await: the revision of the model the data is of
+      const revision = modelRevision(editor.model.toJSON());
+      await store.putFile(projectId, { path, kind: 'analysis', data, revision });
+      this.channel.postMessage({ type: 'changed' });
+      if (editor === this.editor) this.listFiles();
+    } catch (error) {
+      console.error(error);
+      showToast(t('toast.autosaveFailed', { message: error.message }), { type: 'error' });
+    }
+  }
+
+  // The texts of stored results that are of the model as it is, by path
+  async storedResults(paths) {
+    const { editor, projectId, store } = this;
+    const texts = new Map();
+    try {
+      const files = projectId ? (await store.files(projectId)).filter(file => paths.includes(file.path)) : [];
+      const read = await Promise.all(files.map(async file => [file, await new Blob([file.data]).text()]));
+      const revision = read.length ? modelRevision(editor.model.toJSON()) : null;
+      for (const [file, text] of read) if (!isStale(file, revision)) texts.set(file.path, text);
+    } catch (error) {
+      console.error(error);
+    }
+    return texts;
+  }
+
+  // When a model is opened, also by a reload: the stored results that are of the model as it
+  // is are taken over, and only what is missing is computed
+  async restoreResults() {
+    const { editor, analyses } = this;
+    const analysesPath = analysesFileName(editor.name), factsPath = factLabelFileName(editor.name);
+    const texts = await this.storedResults([analysesPath, factsPath]);
+    if (analyses !== this.analyses) return; // closed meanwhile
+    if (!this.metrics) this.computeFacts(storedMetrics(texts.get(factsPath)));
+    const text = texts.get(analysesPath);
+    // All of them first: storing one's results writes those of the other too
+    if (text) Object.values(analyses).forEach(analysis => analysis.restore(text));
+    Object.values(analyses).forEach(analysis => analysis.resume({ announce: true }));
+  }
+
+  // The buttons of the analysis tab: what is missing of a section
+  runAnalyses(section) {
+    this.analyses[section].run(undefined, { announce: true });
+  }
+
+  // The Analysis menu's entries: `parts` of a section, from the start
+  recomputeAnalyses(section, parts) {
+    this.analyses[section].recompute(parts, { announce: true });
+  }
+
+  // Says that analyses are done: after opening a model made them run and after each run the
+  // user asked for, not after the runs that follow edits
+  announce(section, parts) {
+    const label = t(parts.join() === 'atomicSets' ? 'analysis.menu.atomicSets' : `analysis.section.${section}`);
+    showToast(t('toast.analysesReady', { label }), { type: 'info', link: { text: label, onClick: () => this.sidebar?.openAnalysis() } });
+  }
+
+  // Keeps the results of the analyses with the project, as one file, each time one is there;
+  // also after a rename, which changes the names in it
+  storeAnalyses() {
+    const { sat, counting } = this.analyses;
+    const data = {
+      ...(sat.snapshot && analysisData(sat.snapshot)),
+      ...(counting.snapshot && countingData(counting.snapshot))
+    };
+    if (Object.keys(data).length) this.storeResult(analysesFileName(this.editor.name), JSON.stringify(data, null, 2) + '\n');
   }
 
   // Fills the sidebar's file list
@@ -430,8 +552,7 @@ export class App {
         const { editor } = this;
         const latest = await this.metrics.get();
         if (editor !== this.editor) return;
-        const { name: title, meta, metrics } = this.factLabel(latest);
-        const text = JSON.stringify({ ...meta, name: title, metrics: metricsData(metrics) }, null, 2) + '\n';
+        const text = this.factLabelText(latest);
         saved = await saveFile(new Blob([text], { type: 'application/json' }), name, { description: 'JSON', extension: 'json' });
       } else {
         const filename = baseName(name) + (name.match(/\.[^./]*$/)?.[0] ?? '');
@@ -537,5 +658,15 @@ export class App {
     this.leave();
     this.showLanding();
     this.afterSwitch();
+  }
+}
+
+// The metrics in the text of a fact label file, or null if it is not one of this version
+function storedMetrics(text) {
+  try {
+    const { version, metrics } = JSON.parse(text);
+    return version === METRICS_VERSION ? metricsFromData(metrics) : null;
+  } catch {
+    return null;
   }
 }

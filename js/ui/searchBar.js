@@ -67,3 +67,30 @@ export function menuOption({ type = 'checkbox', name, value, text, checked = fal
   element.append(input, ` ${text}`);
   return { element, input };
 }
+
+// The words of a search text, as `marked` and the matching take them
+export function searchWords(text) {
+  return text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// `text` as nodes, the first occurrence of each word marked
+export function marked(text, words) {
+  const lower = text.toLowerCase();
+  const inMatch = new Array(text.length).fill(false);
+  for (const word of words) {
+    const at = lower.indexOf(word);
+    if (at >= 0) inMatch.fill(true, at, at + word.length);
+  }
+  const nodes = [];
+  for (let start = 0, end; start < text.length; start = end) {
+    for (end = start + 1; end < text.length && inMatch[end] === inMatch[start]; end++);
+    const piece = text.slice(start, end);
+    if (!inMatch[start]) nodes.push(piece);
+    else {
+      const mark = document.createElement('mark');
+      mark.textContent = piece;
+      nodes.push(mark);
+    }
+  }
+  return nodes;
+}

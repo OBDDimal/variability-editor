@@ -9,6 +9,10 @@ import { showBadgeTooltip, hideBadgeTooltip, subtreeSize } from './badges.js';
 const ANIMATION_MS = 180;
 const ANIMATION_MAX_NODES = 800;
 
+// Larger diagrams are drawn only in and around the viewport, and further as it moves: the
+// browser cannot keep up with styling and painting tens of thousands of elements
+const CULL_ABOVE_NODES = 800;
+
 // Space between neighbouring nodes and between levels
 const SIBLING_DISTANCE = 25;
 const LEVEL_DISTANCE = 100;
@@ -35,6 +39,9 @@ export class TreeView {
     this.transform = d3.zoomIdentity;
     this.needsInitialView = true;
     this.viewRoot = null;
+    this.drawn = null;        // the part of a large diagram that is drawn; null: all of it
+    this.drawAll = false;     // for exports
+    this.frame = 0;           // the pending redraw of a moved viewport
     this.hover = new Set();   // names highlighted while the mouse is over a constraint
     this.pinned = new Set();  // names highlighted until cleared
     this.search = new Set();  // names matching the search box (shown like hover)
@@ -78,6 +85,7 @@ export class TreeView {
 
   destroy() {
     this.resizeObserver.disconnect();
+    cancelAnimationFrame(this.frame);
     this.svg.remove();
   }
 
@@ -122,8 +130,18 @@ export class TreeView {
     this.svg.call(this.zoom.transform, transform);
   }
 
+  // The element of a node; one of a large diagram that is out of view is brought into view
   nodeElement(viewNode) {
-    return this.layers.nodes.selectAll('g.fme-node').filter(d => d.data === viewNode).node();
+    const find = () => this.layers.nodes.selectAll('g.fme-node').filter(d => d.data === viewNode).node();
+    const node = !find() && this.nodes.find(d => d.data === viewNode);
+    if (node) {
+      const { k } = this.transform;
+      this.setTransform(d3.zoomIdentity
+        .translate((this.size.width + this.leftInset()) / 2 - k * node.x, this.size.height / 2 - k * node.y)
+        .scale(k));
+      this.draw();
+    }
+    return find();
   }
 
   // `animate`: move existing elements smoothly (default: yes for small diagrams)
@@ -147,21 +165,58 @@ export class TreeView {
     };
 
     this.nodes = nodes;
-    const nodeCount = nodes.length;
-    const motion = animate ?? (!this.needsInitialView && nodeCount <= ANIMATION_MAX_NODES
+    this.root = root;
+    this.links = root.links().filter(l => !isIndicator(l.target) || l.target.data.indicator.type === 'gap');
+    Object.assign(this, markersOf(root));
+    const motion = animate ?? (!this.needsInitialView && nodes.length <= ANIMATION_MAX_NODES
       && !matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const mode = { animate: motion && !force, force };
-    this.updateEdges(root, mode);
-    this.updateNodes(root, mode);
-    this.updateMarkers(root, mode);
-    this.updateBadges(root, mode);
 
-    this.applyHighlights();
-
-    if (this.needsInitialView) {
+    if (this.needsInitialView) { // before drawing, which depends on what is in view
       this.svg.call(this.zoom.transform, d3.zoomIdentity.translate((width + this.leftInset()) / 2, height * 0.1 + RECT_HEIGHT / 2));
       this.needsInitialView = false;
     }
+    this.draw({ animate: motion && !force, force });
+  }
+
+  // The part of the diagram that is on screen, in its own coordinates
+  viewport() {
+    const { x, y, k } = this.transform;
+    const { width, height } = this.size;
+    return { left: -x / k, right: (width - x) / k, top: -y / k, bottom: (height - y) / k };
+  }
+
+  // Brings the elements in line with the layout; of a large diagram those in the viewport and
+  // half its size around it
+  draw(mode = { animate: false }) {
+    if (!this.root) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.drawn = null;
+    if (!this.drawAll && this.nodes.length > CULL_ABOVE_NODES) {
+      const { left, right, top, bottom } = this.viewport();
+      const x = (right - left) / 2, y = (bottom - top) / 2;
+      this.drawn = { left: left - x, right: right + x, top: top - y, bottom: bottom + y };
+    }
+    const area = this.drawn;
+    const inside = (left, top, right, bottom) => !area
+      || (right >= area.left && left <= area.right && bottom >= area.top && top <= area.bottom);
+    // a node with what hangs on it: its marker, badge or group arc
+    const near = d => inside(d.x - d.extent / 2, topOf(d) - 8, d.x + d.extent / 2, bottomOf(d) + LEVEL_DISTANCE / 2);
+    this.updateEdges(this.links.filter(({ source: a, target: b }) =>
+      inside(Math.min(a.x, b.x), a.y, Math.max(a.x, b.x), b.y)), mode);
+    this.updateNodes(this.nodes.filter(near), mode);
+    this.updateMarkers(this.arcs.filter(a => near(a.parent)), this.markers.filter(near), mode);
+    this.updateBadges(this.collapsed.filter(near), mode);
+    this.applyHighlights();
+  }
+
+  // Redraws, once per frame, when the viewport leaves what is drawn
+  follow() {
+    if (!this.drawn || this.frame) return;
+    const view = this.viewport();
+    const { left, right, top, bottom } = this.drawn;
+    if (view.left >= left && view.right <= right && view.top >= top && view.bottom <= bottom) return;
+    this.frame = requestAnimationFrame(() => this.draw());
   }
 
   setupZoom() {
@@ -176,15 +231,16 @@ export class TreeView {
       .on('zoom', event => {
         content.attr('transform', event.transform);
         this.transform = event.transform;
+        this.follow();
       })
       .on('end', () => svg.classed('fme-grabbed', false).classed('fme-grabbable', true));
     svg.call(zoom).on('dblclick.zoom', null);
     return zoom;
   }
 
-  updateEdges(root, mode) {
+  updateEdges(links, mode) {
     this.layers.edges.selectAll('line.fme-edge')
-      .data(root.links().filter(l => !isIndicator(l.target) || l.target.data.indicator.type === 'gap'), l => l.target.data.path)
+      .data(links, l => l.target.data.path)
       .join('line')
       .each(function (l) {
         const { source, target } = l;
@@ -197,10 +253,10 @@ export class TreeView {
       });
   }
 
-  updateNodes(root, mode) {
+  updateNodes(nodes, mode) {
     const { handlers } = this;
     this.layers.nodes.selectAll('g.node')
-      .data(root.descendants(), d => d.data.path)
+      .data(nodes, d => d.data.path)
       .join(enter => enter.append('g')
         .on('click', (event, d) => {
           if (isIndicator(d)) handlers.onIndicatorClick?.(d.data);
@@ -229,19 +285,7 @@ export class TreeView {
   }
 
   // Group arcs and mandatory/optional markers, above the nodes
-  updateMarkers(root, mode) {
-    const arcs = [];
-    const markers = [];
-    root.each(parent => {
-      const kids = (parent.children ?? []).filter(c => !isIndicator(c));
-      const type = kids[0]?.data.model.type;
-      if ((type === 'or' || type === 'xor') && !isIndicator(parent) && kids.every(c => c.data.model.type === type)) {
-        arcs.push({ parent, kids, type });
-      } else {
-        kids.filter(c => ['mandatory', 'optional'].includes(c.data.model.type)).forEach(c => markers.push(c));
-      }
-    });
-
+  updateMarkers(arcs, markers, mode) {
     this.layers.marks.selectAll('path.fme-group-arc')
       .data(arcs, a => a.parent.data.path)
       .join('path')
@@ -271,9 +315,8 @@ export class TreeView {
   }
 
   // Badge with the number of hidden descendants below each collapsed node
-  updateBadges(root, mode) {
+  updateBadges(collapsed, mode) {
     const badgeWidth = 32, badgeHeight = 20;
-    const collapsed = root.descendants().filter(d => d.data.collapsed);
     this.layers.badges.selectAll('g.fme-badge')
       .data(collapsed, d => d.data.path)
       .join(enter => {
@@ -375,6 +418,7 @@ export class TreeView {
     this.pinned = new Set();
     this.search = new Set();
     this.tentative = new Set();
+    this.drawAll = true;
     this.relayout({ animate: false, force: true });
     try {
       return build();
@@ -383,6 +427,7 @@ export class TreeView {
       this.pinned = pinned;
       this.search = search;
       this.tentative = tentative;
+      this.drawAll = false;
       this.relayout({ animate: false });
     }
   }
@@ -394,8 +439,8 @@ export class TreeView {
   focusHighlighted({ bottomInset = 0, avoid = [] } = {}) {
     const boxes = [];
     const wanted = new Set([...this.hover, ...this.pinned]);
-    this.layers.nodes.selectAll('g.fme-node').each(d => {
-      if (!wanted.has(d.data.model.name)) return;
+    this.nodes.forEach(d => {
+      if (!d.data.model || !wanted.has(d.data.model.name)) return;
       boxes.push(d);
       let parent = d.parent;
       while (parent && !parent.data.model) parent = parent.parent;
@@ -425,6 +470,23 @@ export class TreeView {
     if (cover) target = d3.zoomIdentity.translate(target.x + cover.right + margin - (origin.left + target.applyX(left)), target.y).scale(k);
     this.svg.transition().duration(400).call(this.zoom.transform, target);
   }
+}
+
+// What decorates the laid-out tree: the group arcs, the features with a mandatory or
+// optional marker and the collapsed ones, which get a badge
+function markersOf(root) {
+  const arcs = [], markers = [], collapsed = [];
+  root.each(parent => {
+    if (parent.data.collapsed) collapsed.push(parent);
+    const kids = (parent.children ?? []).filter(c => !isIndicator(c));
+    const type = kids[0]?.data.model.type;
+    if ((type === 'or' || type === 'xor') && !isIndicator(parent) && kids.every(c => c.data.model.type === type)) {
+      arcs.push({ parent, kids, type });
+    } else {
+      kids.filter(c => ['mandatory', 'optional'].includes(c.data.model.type)).forEach(c => markers.push(c));
+    }
+  });
+  return { arcs, markers, collapsed };
 }
 
 // Runs `apply` unless the element was last updated with the same signature.

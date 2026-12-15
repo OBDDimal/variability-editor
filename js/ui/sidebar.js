@@ -3,22 +3,31 @@ import { fromHtml } from './template.js';
 import { boxStyle } from './boxStyle.js';
 import { t } from '../i18n/i18n.js';
 import { FactLabel } from './factLabel.js';
+import { AnalysisPanel } from './analysisPanel.js';
 
 const MIN_WIDTH = 180;
 const MAX_WIDTH = 480; // and never more than MAX_SHARE of the window
 const MAX_SHARE = 0.4;
 
 const FACTS_TAB = 'fme-sidebar-tab-facts'; // greyed out until the fact label is computed
+const ANALYSIS_TAB = 'fme-sidebar-tab-analysis';
 
 // The tabbed sidebar over the left edge of the workspace: a rail with one button per tab, beside it the
 // panel of the selected tab, resizable at its right edge. A click on the selected tab, or
 // on the panel's collapse button, leaves only the rail. The width it covers is published on
 // the container as --fme-sidebar-width and by `coveredWidth`.
 //   onOpenFile(entry)                  a file of the file list was clicked
-//   initial, onSettings(settings)      { open, tab, width, collapsed, hideZero } as the user
-//                                      left them; the last two are the fact label's
+//   onRunAnalysis(section)             the analysis tab's button to run a section's analyses
+//   countingTimeout                    in seconds, for the tab's message
+//   onHoverFeatures(names), onLeaveFeatures(), onFeaturesMenu(event, names)
+//                                      pointing at and right clicks on the analysis results
+//   initial, onSettings(settings)      { open, tab, width, collapsed, hideZero, hideEmpty } as
+//                                      the user left them; `collapsed` and `hideZero` are the
+//                                      fact label's, `hideEmpty` the analysis tab's
 export class Sidebar {
-  constructor(container, { onOpenFile, initial = {}, onSettings }) {
+  constructor(container, {
+    onOpenFile, onRunAnalysis, countingTimeout, onHoverFeatures, onLeaveFeatures, onFeaturesMenu, initial = {}, onSettings
+  }) {
     this.abort = new AbortController();
     this.onOpenFile = onOpenFile;
     this.onSettings = onSettings;
@@ -28,6 +37,7 @@ export class Sidebar {
     this.tab = this.tabs.some(tab => tab.id === initial.tab) ? initial.tab : this.tabs[0].id;
     this.open = initial.open ?? true;
     this.factsReady = false;
+    this.running = new Set(); // sections of the analysis tab
     this.width = initial.width ?? null; // as set by dragging
     container.prepend(this.element);
     this.containerBox = boxStyle(container);
@@ -44,6 +54,20 @@ export class Sidebar {
       hideZero: this.hideZero,
       onHideZero: hide => {
         this.hideZero = hide;
+        this.storeSettings();
+      },
+      signal: this.abort.signal
+    });
+    this.hideEmpty = initial.hideEmpty ?? false;
+    this.analysis = new AnalysisPanel(this.element.querySelector('#fme-sidebar-analysis'), {
+      timeout: countingTimeout,
+      onRun: onRunAnalysis,
+      onHover: onHoverFeatures,
+      onLeave: onLeaveFeatures,
+      onContextMenu: onFeaturesMenu,
+      hideEmpty: this.hideEmpty,
+      onHideEmpty: hide => {
+        this.hideEmpty = hide;
         this.storeSettings();
       },
       signal: this.abort.signal
@@ -72,8 +96,8 @@ export class Sidebar {
   }
 
   storeSettings() {
-    const { open, tab, width, collapsed, hideZero } = this;
-    this.onSettings?.({ open, tab, width, collapsed, hideZero });
+    const { open, tab, width, collapsed, hideZero, hideEmpty } = this;
+    this.onSettings?.({ open, tab, width, collapsed, hideZero, hideEmpty });
   }
 
   // The tab on screen: the chosen one, or the first while that one cannot be shown yet
@@ -162,6 +186,19 @@ export class Sidebar {
   // Opens the sidebar with the fact label
   openFacts() {
     this.select(FACTS_TAB, true);
+  }
+
+  // Opens the sidebar with the analyses
+  openAnalysis() {
+    this.select(ANALYSIS_TAB, true);
+  }
+
+  // ModelAnalysis.snapshot of a section of the analysis tab; the tab shows a spinner while
+  // any runs
+  setAnalysis(section, snapshot) {
+    this.analysis.set(section, snapshot);
+    this.running[snapshot.state === 'running' ? 'add' : 'delete'](section);
+    this.element.querySelector(`#${ANALYSIS_TAB}`).classList.toggle('fme-busy', this.running.size > 0);
   }
 
   // See FactLabel.set

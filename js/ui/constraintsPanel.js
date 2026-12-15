@@ -3,16 +3,12 @@ import { fromHtml } from './template.js';
 import { t } from '../i18n/i18n.js';
 import { boxStyle } from './boxStyle.js';
 import { createSearchBar, menuOption } from './searchBar.js';
+import { Table } from './table.js';
 import { constraintLabel, featureNamesIn } from '../model/constraints.js';
 import { constraintMetrics, formatConstraint } from '../model/constraintFormat.js';
 
-const COLUMNS = [
-  { key: 'index', title: '#', numeric: true },
-  { key: 'label' },
-  { key: 'size', numeric: true, hint: true },
-  { key: 'features', numeric: true, hint: true },
-  { key: 'depth', numeric: true, hint: true }
-];
+// The measures of a constraint, shown after its number and formula
+const MEASURES = ['size', 'features', 'depth'];
 
 const FILTERS = ['all', 'any-visible', 'all-visible', 'some-hidden'];
 
@@ -26,11 +22,9 @@ const FIXED_COLUMNS_WIDTH = 48 + 3 * 72 + 32; // px taken by the numeric columns
 export class ConstraintsPanel {
   constructor(container, { onHover, onLeave, onContextMenu, initial = {}, onSettings }) {
     this.abort = new AbortController();
-    this.handlers = { onHover, onLeave, onContextMenu };
     this.rows = [];
     this.visible = null; // Set of visible feature names, or null when unknown
     this.onSettings = onSettings;
-    this.sort = COLUMNS.some(column => column.key === initial.sort?.key) ? initial.sort : { key: 'index', direction: 1 };
     this.search = '';
     this.filter = FILTERS.includes(initial.filter) ? initial.filter : 'all';
     this.wrap = initial.wrap ?? true;
@@ -42,27 +36,33 @@ export class ConstraintsPanel {
     this.element.className = 'fme-constraints-panel';
     this.element.append(fromHtml(panelHtml));
     this.addSearchBar();
-    this.element.querySelector('thead tr').append(...COLUMNS.map(column => {
-      const th = document.createElement('th');
-      th.dataset.key = column.key;
-      th.classList.toggle('numeric', !!column.numeric);
-      th.title = column.hint ? t(`constraints.column.${column.key}.hint`) : t('constraints.sort');
-      th.textContent = column.key === 'index' ? '#' : t(`constraints.column.${column.key}`);
-      return th;
-    }));
+    this.table = new Table({
+      columns: [
+        { key: 'index', title: '#', numeric: true, ascending: true },
+        { key: 'label', title: t('constraints.column.label'), ascending: true, content: row => this.formulaText(row) },
+        ...MEASURES.map(key => ({ key, title: t(`constraints.column.${key}`), hint: t(`constraints.column.${key}.hint`), numeric: true }))
+      ],
+      sort: initial.sort,
+      onSort: () => this.storeSettings(),
+      onHover: row => onHover(row.names),
+      onLeave,
+      onContextMenu: (event, row) => onContextMenu(event, row.raw),
+      page: 100 // models can have thousands of constraints
+    });
+    this.table.element.classList.add('fme-constraints-table');
+    this.element.querySelector('.fme-constraints-scroll').append(this.table.element);
     this.element.querySelector('.fme-constraints-wrap input').checked = this.wrap;
     container.appendChild(this.element);
     this.panelBox = boxStyle(this.element);
     this.containerBox = boxStyle(container);
     this.setHeight(this.height ? this.limitHeight(this.height) : this.element.offsetHeight);
-    this.body = this.element.querySelector('tbody');
     this.scroll = this.element.querySelector('.fme-constraints-scroll');
     this.countLabel = this.element.querySelector('.fme-constraints-count');
 
     this.charWidth = null;
     this.enableResizing();
     this.bindToolbar();
-    this.resizeObserver = new ResizeObserver(() => { if (this.wrap) this.renderBody(); });
+    this.resizeObserver = new ResizeObserver(() => { if (this.wrap) this.renderBody({ keep: true }); });
     this.resizeObserver.observe(this.scroll);
   }
 
@@ -96,7 +96,8 @@ export class ConstraintsPanel {
   }
 
   storeSettings() {
-    const { height, wrap, sort, filter } = this;
+    const { height, wrap, filter } = this;
+    const { sort } = this.table;
     this.onSettings?.({ height, wrap, sort, filter });
   }
 
@@ -144,14 +145,6 @@ export class ConstraintsPanel {
       this.storeSettings();
       this.renderBody();
     });
-    root.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
-      const key = th.dataset.key;
-      // Text and position sort ascending first, measures largest first
-      const first = key === 'label' || key === 'index' ? 1 : -1;
-      this.sort = this.sort.key === key ? { key, direction: -this.sort.direction } : { key, direction: first };
-      this.storeSettings();
-      this.renderBody();
-    }));
   }
 
   setConstraints(constraints) {
@@ -169,7 +162,7 @@ export class ConstraintsPanel {
   // Names of the features currently shown in the diagram (for the visibility filters)
   setVisibleFeatures(names) {
     this.visible = names;
-    if (this.filter !== 'all') this.renderBody();
+    if (this.filter !== 'all') this.renderBody({ keep: true });
   }
 
   matches(row) {
@@ -186,7 +179,7 @@ export class ConstraintsPanel {
   maxChars() {
     if (!this.charWidth) {
       const ctx = document.createElement('canvas').getContext('2d');
-      const style = getComputedStyle(this.body.closest('table'));
+      const style = getComputedStyle(this.table.element);
       ctx.font = `${style.fontSize} ${style.fontFamily}`;
       this.charWidth = ctx.measureText('0123456789').width / 10;
     }
@@ -205,45 +198,12 @@ export class ConstraintsPanel {
     return this.formatCache.get(key);
   }
 
-  renderBody() {
-    this.handlers.onLeave(); // rows are replaced, so a hovered row never gets its mouseleave
-    const { key, direction } = this.sort;
-    const rows = this.rows.filter(row => this.matches(row)).sort((a, b) => {
-      const order = typeof a[key] === 'string' ? a[key].localeCompare(b[key]) : a[key] - b[key];
-      return (order || a.index - b.index) * (order ? direction : 1);
-    });
-
-    this.element.querySelectorAll('th').forEach(th => {
-      th.dataset.sorted = th.dataset.key === key ? (direction === 1 ? 'asc' : 'desc') : '';
-    });
+  // `keep`: see Table.render
+  renderBody({ keep = false } = {}) {
+    const rows = this.rows.filter(row => this.matches(row));
     this.countLabel.textContent = this.rows.length
       ? (rows.length === this.rows.length ? t('constraints.count', { count: rows.length }) : t('constraints.countOf', { shown: rows.length, total: this.rows.length }))
       : '';
-
-    const fragment = document.createDocumentFragment();
-    if (!rows.length) {
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.colSpan = COLUMNS.length;
-      td.className = 'fme-constraints-empty';
-      td.textContent = this.rows.length ? t('constraints.noMatch') : t('constraints.none');
-      tr.appendChild(td);
-      fragment.appendChild(tr);
-    }
-    rows.forEach(row => {
-      const tr = document.createElement('tr');
-      tr.className = 'fme-constraint-item';
-      COLUMNS.forEach(column => {
-        const td = document.createElement('td');
-        td.className = column.numeric ? 'numeric' : 'formula';
-        td.textContent = column.key === 'label' ? this.formulaText(row) : row[column.key];
-        tr.appendChild(td);
-      });
-      tr.addEventListener('mouseenter', () => this.handlers.onHover(row.names));
-      tr.addEventListener('mouseleave', () => this.handlers.onLeave());
-      tr.addEventListener('contextmenu', event => this.handlers.onContextMenu(event, row.raw));
-      fragment.appendChild(tr);
-    });
-    this.body.replaceChildren(fragment);
+    this.table.render(rows, { empty: this.rows.length ? t('constraints.noMatch') : t('constraints.none'), keep });
   }
 }

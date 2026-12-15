@@ -15,7 +15,9 @@ export function fileGroups({ name, files, revision }) {
   const groups = Object.fromEntries(FILE_GROUPS.map(id => [id, []]));
   groups.formats.push(...FORMATS.map(format => ({ name: modelFileName(name, format), format: format.id })));
   groups.analyses.push({ name: factLabelFileName(name), factLabel: true });
-  for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+  // The stored copy of the fact label stands behind the entry above
+  const listed = files.filter(file => file.path !== factLabelFileName(name));
+  for (const file of listed.sort((a, b) => a.path.localeCompare(b.path))) {
     groups[GROUP_OF_KIND[file.kind] ?? 'misc'].push({ name: file.path, file, stale: isStale(file, revision) });
   }
   return FILE_GROUPS.map(id => ({ id, entries: groups[id] }));

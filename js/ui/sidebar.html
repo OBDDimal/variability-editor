@@ -3,6 +3,7 @@
   <div class="fme-sidebar-rail" role="tablist" aria-orientation="vertical">
     <button type="button" class="fme-sidebar-tab fme-sidebar-tab-files" role="tab" id="fme-sidebar-tab-files" aria-controls="fme-sidebar-files" data-i18n-title="files.title" data-i18n-aria-label="files.title"></button>
     <button type="button" class="fme-sidebar-tab fme-sidebar-tab-facts" role="tab" id="fme-sidebar-tab-facts" aria-controls="fme-sidebar-facts" data-i18n-title="facts.title" data-i18n-aria-label="facts.title"></button>
+    <button type="button" class="fme-sidebar-tab fme-sidebar-tab-analysis" role="tab" id="fme-sidebar-tab-analysis" aria-controls="fme-sidebar-analysis" data-i18n-title="analysis.title" data-i18n-aria-label="analysis.title"></button>
   </div>
   <div class="fme-sidebar-body">
     <section class="fme-sidebar-panel" role="tabpanel" id="fme-sidebar-files" aria-labelledby="fme-sidebar-tab-files">
@@ -30,7 +31,7 @@
         <h2><span data-i18n="facts.title"></span> <a href="https://dl.acm.org/doi/abs/10.1145/3503229.3547025" target="_blank" rel="noopener noreferrer">(Horcas et al., SPLC'22)</a></h2>
         <button type="button" class="fme-sidebar-collapse" data-i18n-title="sidebar.collapse" data-i18n-aria-label="sidebar.collapse"></button>
       </header>
-      <div class="fme-facts-toolbar"></div>
+      <div class="fme-sidebar-toolbar"></div>
       <div class="fme-sidebar-content">
         <article class="fme-facts">
           <h3 class="fme-facts-name"></h3>
@@ -42,6 +43,26 @@
           <ul class="fme-facts-list"></ul>
           <p class="fme-facts-empty" data-i18n="facts.noMatch" hidden></p>
         </article>
+      </div>
+    </section>
+    <section class="fme-sidebar-panel" role="tabpanel" id="fme-sidebar-analysis" aria-labelledby="fme-sidebar-tab-analysis">
+      <header class="fme-sidebar-header">
+        <h2 data-i18n="analysis.title"></h2>
+        <button type="button" class="fme-sidebar-collapse" data-i18n-title="sidebar.collapse" data-i18n-aria-label="sidebar.collapse"></button>
+      </header>
+      <div class="fme-sidebar-toolbar" hidden></div>
+      <div class="fme-sidebar-content">
+        <details class="fme-analysis-section" data-section="sat" open>
+          <summary data-i18n="analysis.section.sat"></summary>
+          <div class="fme-analysis-status" role="status" hidden></div>
+          <ul class="fme-analysis-list"></ul>
+        </details>
+        <details class="fme-analysis-section" data-section="counting" open>
+          <summary data-i18n="analysis.section.counting"></summary>
+          <div class="fme-analysis-status" role="status" hidden></div>
+          <ul class="fme-analysis-list"></ul>
+        </details>
+        <p class="fme-analysis-empty" data-i18n="analysis.noMatch" hidden></p>
       </div>
     </section>
     <div class="fme-sidebar-resize" data-i18n-title="sidebar.resize"></div>

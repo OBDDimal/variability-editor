@@ -142,15 +142,12 @@ export class Legend {
   }
 
   // Puts the legend to the right of the tree, unless it was placed before
-  place(svgNode) {
+  place(treeView) {
     const legend = this.element;
     if (legend.dataset.placed) return;
-    const content = svgNode.querySelector('#draggable');
-    const bbox = content.getBBox();
-    const point = svgNode.createSVGPoint();
-    point.x = bbox.x + bbox.width;
-    point.y = bbox.y;
-    const screen = point.matrixTransform(content.getScreenCTM());
+    const { bounds, transform } = treeView;
+    const origin = treeView.svgNode.getBoundingClientRect();
+    const screen = { x: origin.left + transform.applyX(bounds.right), y: origin.top + transform.applyY(bounds.top) };
     const area = this.area();
     const legendRect = legend.getBoundingClientRect();
     this.box.set({
