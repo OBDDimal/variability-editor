@@ -22,16 +22,19 @@ const FIXED_COLUMNS_WIDTH = 48 + 3 * 72 + 32; // px taken by the numeric columns
 // count and nesting depth, searchable and filterable, with optional line breaking.
 //   onHover(featureNames) / onLeave()     highlight the features of the row under the mouse
 //   onContextMenu(event, constraint)      right click on a row
+//   initial, onSettings(settings)         { height, wrap, sort, filter } as the user left them
 export class ConstraintsPanel {
-  constructor(container, { onHover, onLeave, onContextMenu }) {
+  constructor(container, { onHover, onLeave, onContextMenu, initial = {}, onSettings }) {
     this.abort = new AbortController();
     this.handlers = { onHover, onLeave, onContextMenu };
     this.rows = [];
     this.visible = null; // Set of visible feature names, or null when unknown
-    this.sort = { key: 'index', direction: 1 };
+    this.onSettings = onSettings;
+    this.sort = COLUMNS.some(column => column.key === initial.sort?.key) ? initial.sort : { key: 'index', direction: 1 };
     this.search = '';
-    this.filter = 'all';
-    this.wrap = true;
+    this.filter = FILTERS.includes(initial.filter) ? initial.filter : 'all';
+    this.wrap = initial.wrap ?? true;
+    this.height = initial.height ?? null; // as set by dragging
     this.formatCache = new Map();
 
     this.element = document.createElement('div');
@@ -47,10 +50,12 @@ export class ConstraintsPanel {
       th.textContent = column.key === 'index' ? '#' : t(`constraints.column.${column.key}`);
       return th;
     }));
+    this.element.querySelector('.fme-constraints-filter').value = this.filter;
+    this.element.querySelector('.fme-constraints-wrap input').checked = this.wrap;
     container.appendChild(this.element);
     this.panelBox = boxStyle(this.element);
     this.containerBox = boxStyle(container);
-    this.setHeight(this.element.offsetHeight);
+    this.setHeight(this.height ? this.limitHeight(this.height) : this.element.offsetHeight);
     this.body = this.element.querySelector('tbody');
     this.scroll = this.element.querySelector('.fme-constraints-scroll');
     this.countLabel = this.element.querySelector('.fme-constraints-count');
@@ -60,6 +65,15 @@ export class ConstraintsPanel {
     this.bindToolbar();
     this.resizeObserver = new ResizeObserver(() => { if (this.wrap) this.renderBody(); });
     this.resizeObserver.observe(this.scroll);
+  }
+
+  limitHeight(height) {
+    return Math.max(90, Math.min(height, window.innerHeight * 0.7));
+  }
+
+  storeSettings() {
+    const { height, wrap, sort, filter } = this;
+    this.onSettings?.({ height, wrap, sort, filter });
   }
 
   // The container gets the height as a CSS variable, so what sits above the panel
@@ -89,9 +103,11 @@ export class ConstraintsPanel {
     document.addEventListener('mousemove', e => {
       if (!isResizing) return;
       const height = startHeight + startY - e.clientY;
-      this.setHeight(Math.max(90, Math.min(height, window.innerHeight * 0.7)));
+      this.height = this.limitHeight(height);
+      this.setHeight(this.height);
     }, { signal });
     document.addEventListener('mouseup', () => {
+      if (isResizing) this.storeSettings();
       isResizing = false;
       document.body.classList.remove('fme-cursor-ns-resize');
     }, { signal });
@@ -105,10 +121,12 @@ export class ConstraintsPanel {
     });
     root.querySelector('.fme-constraints-filter').addEventListener('change', e => {
       this.filter = e.target.value;
+      this.storeSettings();
       this.renderBody();
     });
     root.querySelector('.fme-constraints-wrap input').addEventListener('change', e => {
       this.wrap = e.target.checked;
+      this.storeSettings();
       this.renderBody();
     });
     root.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
@@ -116,6 +134,7 @@ export class ConstraintsPanel {
       // Text and position sort ascending first, measures largest first
       const first = key === 'label' || key === 'index' ? 1 : -1;
       this.sort = this.sort.key === key ? { key, direction: -this.sort.direction } : { key, direction: first };
+      this.storeSettings();
       this.renderBody();
     }));
   }

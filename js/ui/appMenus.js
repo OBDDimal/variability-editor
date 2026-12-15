@@ -14,6 +14,7 @@ export function fileMenu(app) {
       label: t('menu.dialogItem', { label: format.label }), action: () => app.saveAs(format.id)
     })) },
     ...(hasModel ? exportEntries(app.editor) : [{ label: t('menu.exportAs'), disabled: true }]),
+    { label: t('menu.exportProject'), disabled: !hasModel, action: () => app.exportProject() },
     { label: t('menu.share'), disabled: !hasModel, action: () => app.share() },
     { separator: true },
     { label: t('menu.close'), disabled: !hasModel, action: () => app.closeModel() }

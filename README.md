@@ -1,6 +1,6 @@
 # variability.dev: Editor
 
-Browser-based viewer and editor for feature models. Opens FeatureIDE XML, shows the tree with its cross-tree constraints, and exports SVG, PNG and PDF.
+Browser-based viewer and editor for feature models. Opens FeatureIDE XML, shows the tree with its cross-tree constraints, and exports SVG, PNG and PDF. Projects and settings are kept in the browser, the editor works offline, and a project can be downloaded as a ZIP.
 
 ## Development
 

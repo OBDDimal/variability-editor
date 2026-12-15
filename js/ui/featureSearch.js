@@ -7,8 +7,9 @@ import { searchFeatures, matchRanges } from '../model/search.js';
 //   getFeatures()       all features of the model: [{ name, depth, abstract }]
 //   onMatches(names)    the matching names changed (empty: none or search cleared)
 //   onSelect(name)      a listed feature was chosen
+//   includeAbstract, onIncludeAbstract(include)   the filter, as the user left it
 export class FeatureSearch {
-  constructor(container, { getFeatures, onMatches, onSelect }) {
+  constructor(container, { getFeatures, onMatches, onSelect, includeAbstract = true, onIncludeAbstract }) {
     this.handlers = { getFeatures, onMatches, onSelect };
     this.element = document.createElement('div');
     this.element.className = 'fme-search';
@@ -21,10 +22,13 @@ export class FeatureSearch {
     this.clearButton = this.element.querySelector('.fme-search-clear');
     this.filterButton = this.element.querySelector('.fme-search-filter');
     this.filterMenu = this.element.querySelector('.fme-search-filter-menu');
+    this.abstractBox.checked = includeAbstract;
+    this.filterButton.classList.toggle('fme-active', !includeAbstract);
     this.abort = new AbortController();
     this.input.addEventListener('input', () => this.update());
     this.abstractBox.addEventListener('change', () => {
       this.filterButton.classList.toggle('fme-active', !this.abstractBox.checked);
+      onIncludeAbstract?.(this.abstractBox.checked);
       this.update();
     });
     this.clearButton.addEventListener('click', () => {

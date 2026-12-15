@@ -13,6 +13,12 @@
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
-    "vite": "^6.3.5"
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-build": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-window": "^7.4.1"
   }
 }

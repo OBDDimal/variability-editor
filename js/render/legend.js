@@ -9,11 +9,13 @@ import { walkViewTree } from './viewTree.js';
 // to it (`.fme-snap-*` classes) at the position along the border where it was dropped,
 // and stays there when the window is resized.
 //   bottomInset(): height of what covers the bottom of the container (the constraints panel)
+//   onPlace(placement): the user dragged it; `placement` is what restore() takes
 export class Legend {
-  constructor(container, { bottomInset = () => 0 } = {}) {
+  constructor(container, { bottomInset = () => 0, onPlace } = {}) {
     this.container = container;
     this.abort = new AbortController();
     this.bottomInset = bottomInset;
+    this.onPlace = onPlace;
     this.element = document.createElement('div');
     this.element.id = 'fme-legend';
     this.element.append(fromHtml(legendHtml));
@@ -44,6 +46,20 @@ export class Legend {
     const top = clamp(rect.top - area.top, 0, area.height - rect.height);
     EDGES.forEach(edge => this.element.classList.toggle(`fme-snap-${edge}`, edges.includes(edge)));
     this.box.set({ left: horizontal ? null : `${left}px`, top: vertical ? null : `${top}px` });
+  }
+
+  // Puts the legend where the user left it, as far as the window allows
+  restore({ edges = [], left = 0, top = 0 }) {
+    const area = this.area();
+    const rect = this.element.getBoundingClientRect();
+    this.box.clear();
+    this.box.set({
+      left: `${clamp(left, 0, area.width - rect.width)}px`,
+      top: `${clamp(top, 0, area.height - rect.height)}px`
+    });
+    this.element.dataset.placed = 'true';
+    this.unsnap();
+    if (edges.length) this.snapTo(edges);
   }
 
   unsnap() {
@@ -86,6 +102,11 @@ export class Legend {
       isDragging = false;
       this.showHints();
       if (edges.length) this.snapTo(edges);
+      if (legend.dataset.placed) {
+        const rect = legend.getBoundingClientRect();
+        const area = this.area();
+        this.onPlace?.({ edges, left: rect.left - area.left, top: rect.top - area.top });
+      }
       legend.classList.remove('fme-dragging');
       document.body.classList.remove('fme-noselect');
     }, { signal });

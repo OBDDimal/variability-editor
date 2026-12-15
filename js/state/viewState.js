@@ -10,6 +10,20 @@ export class ViewState {
     this.reset();
   }
 
+  // As plain data, and back
+  toData() {
+    const { collapsed, hidden, elided } = this.clone();
+    return { collapsed: [...collapsed], hidden: [...hidden], elided: [...elided] };
+  }
+
+  static fromData({ collapsed = [], hidden = [], elided = [] }) {
+    const view = new ViewState();
+    view.collapsed = new Set(collapsed);
+    view.hidden = new Map(hidden.map(([key, groups]) => [key, groups.map(g => [...g])]));
+    view.elided = new Set(elided);
+    return view;
+  }
+
   reset() {
     this.collapsed = new Set();
     this.hidden = new Map(); // parent path -> groups; a group is a sorted run of child indices

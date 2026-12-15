@@ -11,6 +11,7 @@ import { showContextMenu, closeContextMenus } from './ui/contextMenu.js';
 import { nodeMenu, canvasMenu, constraintMenu } from './ui/menus.js';
 import { showRenameInput, closeRenameInput } from './ui/renameInput.js';
 import { showToast } from './ui/toast.js';
+import { createSettings } from './storage/settings.js';
 import { t } from './i18n/i18n.js';
 import { applyTheme, currentTheme, themeOptions } from './ui/theme.js';
 import { exportSvg, exportPng, exportPdf } from './export/diagramExport.js';
@@ -21,17 +22,21 @@ import { openExportDialog, DEFAULT_EXPORT_SETTINGS } from './ui/exportDialog.js'
 // All user actions go through the command methods below.
 export class FeatureModelEditor {
   // `options.name` is the document name, used for exported file names.
+  // `options.view` restores a view state (ViewState.toData), `options.settings` holds the
+  // configuration, `options.onViewChange` is called whenever the diagram was redrawn.
   constructor(container, model, options = {}) {
     this.name = options.name ?? 'feature-model';
     this.model = model;
     this.abort = new AbortController(); // ends the listeners on the document
-    this.view = new ViewState();
-    this.exportSettings = DEFAULT_EXPORT_SETTINGS; // the options of the last export
+    this.settings = options.settings ?? createSettings(null);
+    this.onViewChange = options.onViewChange;
+    this.view = options.view ? ViewState.fromData(options.view) : new ViewState();
+    this.exportSettings = { ...DEFAULT_EXPORT_SETTINGS, ...this.settings.get('export') }; // the options of the last export
     this.cursor = null; // path of the feature under keyboard control (it is pinned), or null
     this.tentative = new Set(); // paths drawn faint (see tentativePaths)
     this.temps = new Map(); // path -> how its children were folded before navigation opened them
     this.savedView = null; // view state and pan/zoom before focusFeatures()
-    this.view.collapseDeeperThan(model.root, 1);
+    if (!options.view) this.view.collapseDeeperThan(model.root, 1);
 
     this.treeView = new TreeView(container, {
       handlers: {
@@ -42,16 +47,23 @@ export class FeatureModelEditor {
         onCanvasClick: () => this.clearHighlight()
       }
     });
-    this.legend = new Legend(container, { bottomInset: () => this.constraintsPanel.element.offsetHeight });
+    this.legend = new Legend(container, {
+      bottomInset: () => this.constraintsPanel.element.offsetHeight,
+      onPlace: placement => this.settings.set('legend', placement)
+    });
     this.constraintsPanel = new ConstraintsPanel(container, {
       onHover: names => this.treeView.highlight(names),
       onLeave: () => this.treeView.clearHighlights(),
-      onContextMenu: (event, constraint) => showContextMenu(event, constraintMenu(this, constraint))
+      onContextMenu: (event, constraint) => showContextMenu(event, constraintMenu(this, constraint)),
+      initial: this.settings.get('constraints') ?? {},
+      onSettings: settings => this.settings.set('constraints', settings)
     });
     this.search = new FeatureSearch(container, {
       getFeatures: () => this.model.features(),
       onMatches: names => this.treeView.setSearchMatches(names),
-      onSelect: name => this.goTo(this.model.pathsOf([name]).get(name))
+      onSelect: name => this.goTo(this.model.pathsOf([name]).get(name)),
+      includeAbstract: this.settings.get('includeAbstract', true),
+      onIncludeAbstract: include => this.settings.set('includeAbstract', include)
     });
 
     model.on('rename', ({ path, newPath }) => {
@@ -75,6 +87,17 @@ export class FeatureModelEditor {
     });
     this.constraintsPanel.setConstraints(model.constraints);
     this.render();
+    const placement = this.settings.get('legend');
+    if (placement) this.legend.restore(placement);
+  }
+
+  // The view state worth keeping, as plain data: without what navigation opened only
+  // temporarily, and as it was before "Focus on features"
+  persistentView() {
+    if (this.savedView) return this.savedView.view.toData();
+    const view = this.view.clone();
+    for (const [path, snapshot] of this.temps) view.restoreAround(path, snapshot);
+    return view.toData();
   }
 
   // Brings the diagram in line with model and view state. Only the visible part
@@ -90,6 +113,7 @@ export class FeatureModelEditor {
     const visible = new Set();
     walkViewTree(viewRoot, ({ model }) => model && visible.add(model.name));
     this.constraintsPanel.setVisibleFeatures(visible);
+    this.onViewChange?.();
   }
 
   // The features that are on screen only because navigation opened them: those the diagram
@@ -328,6 +352,7 @@ export class FeatureModelEditor {
     this.view.collapseDeeperThan(this.model.root, 1);
     this.treeView.resetView();
     this.legend.resetPlacement();
+    this.settings.set('legend', null);
     this.render();
   }
 
@@ -337,6 +362,7 @@ export class FeatureModelEditor {
 
   setTheme(theme) {
     applyTheme(theme);
+    this.settings.set('theme', theme);
   }
 
   rename(path, newName) {
@@ -372,6 +398,7 @@ export class FeatureModelEditor {
       currentThemeLabel: themeOptions().find(option => option.id === this.theme).label,
       onExport: ({ format: chosen, settings }) => {
         this.exportSettings = settings;
+        this.settings.set('export', settings);
         this.exportDiagram(chosen, settings);
       }
     });

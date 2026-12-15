@@ -5,6 +5,7 @@ import { parseModel, detectFormat, FORMATS } from '../js/io/formats.js';
 import { buildPdf } from '../js/export/pdf.js';
 import { parseConstraint } from '../js/model/constraintFormat.js';
 import { baseName } from '../js/io/fileAccess.js';
+import { documentName } from '../js/model/meta.js';
 
 const model = {
   features: {
@@ -88,4 +89,11 @@ test('meta information round-trips through JSON and is limited by FeatureIDE', a
 
   withMeta.setMeta({});
   assert.deepEqual(withMeta.meta, {});
+});
+
+test('a project is named by its meta data, its file, or for model.xml its root feature', () => {
+  const data = { features: { name: 'BerkeleyDb' } };
+  assert.equal(documentName('car', data), 'car');
+  assert.equal(documentName('Model', data), 'BerkeleyDb');
+  assert.equal(documentName('car', { ...data, meta: { name: 'My car' } }), 'My car');
 });

@@ -1,13 +1,17 @@
 import landingHtml from './landing.html?raw';
 import { fromHtml } from './template.js';
+import { enableTabs } from './tabs.js';
 import { pickFile } from '../io/fileAccess.js';
+import { t } from '../i18n/i18n.js';
 
-// The page shown while no model is open: it grays out the workspace and offers a URL
-// field and a drop zone. Both only hand their input on; the import dialog does the rest.
-//   examples: [{ label, url }]
+// The page shown while no model is open. On top a URL field and a drop zone, which only
+// hand their input on; below, tabs with the previous projects and the examples.
+//   examples: [{ name, url }]
 //   onUrl(url), onFile(file)
-// Returns the page element; remove() takes it down.
-export function showLanding(container, { examples = [], error = '', onUrl, onFile, accept }) {
+//   onOpenProject(entry), onTakeOver(entry), onDeleteProject(entry)
+// Returns the page element; remove() takes it down, setProjects([{ name, updatedAt, size,
+// open }]) fills the tab of previous projects: those open in other tabs and the closed ones.
+export function showLanding(container, { examples = [], error = '', onUrl, onFile, accept, onOpenProject, onTakeOver, onDeleteProject }) {
   const root = fromHtml(landingHtml).firstElementChild;
   const drop = root.querySelector('.fme-landing-drop');
   root.querySelector('.fme-landing-error').textContent = error;
@@ -32,16 +36,70 @@ export function showLanding(container, { examples = [], error = '', onUrl, onFil
     if (file) onFile(file);
   });
 
-  root.querySelector('.fme-landing-examples').append(...examples.map(({ label, url }) => {
+  enableTabs(root);
+
+  const span = (className, text) => {
+    const element = document.createElement('span');
+    element.className = className;
+    element.textContent = text;
+    return element;
+  };
+  const deleteButton = onClick => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fme-delete';
+    button.title = t('projects.delete');
+    button.setAttribute('aria-label', t('projects.delete'));
+    button.addEventListener('click', onClick);
+    return button;
+  };
+
+  // A line of a list: clicking it opens; with `onDelete` it has a delete button too
+  const listItem = ({ name, detail, hint, onOpen, onDelete }) => {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'fme-project-open';
+    open.append(span('fme-project-name', name), span('fme-project-detail', detail));
+    if (hint) open.title = hint;
+    open.addEventListener('click', onOpen);
     const item = document.createElement('li');
-    const link = document.createElement('a');
-    link.href = '#';
-    link.textContent = label;
-    link.addEventListener('click', e => { e.preventDefault(); onUrl(url); });
-    item.append(link);
+    item.append(open);
+    if (onDelete) item.append(deleteButton(onDelete));
     return item;
-  }));
+  };
+
+  root.querySelector('.fme-landing-examples').append(...examples.map(({ name, url }) =>
+    listItem({ name, detail: shortUrl(url), hint: url, onOpen: () => onUrl(url) })));
+
+  const fillList = (section, entries, onOpen, onDelete) => {
+    section.hidden = !entries.length;
+    section.querySelector('.fme-project-list').replaceChildren(...entries.map(entry => listItem({
+      name: entry.name,
+      detail: t('projects.detail', { date: formatDate(entry.updatedAt), size: formatSize(entry.size) }),
+      onOpen: () => onOpen(entry),
+      onDelete: onDelete && (() => onDelete(entry))
+    })));
+  };
+  root.setProjects = entries => {
+    root.querySelector('.fme-landing-empty').hidden = !!entries.length;
+    fillList(root.querySelector('.fme-landing-elsewhere'), entries.filter(e => e.open), onTakeOver);
+    fillList(root.querySelector('.fme-landing-closed'), entries.filter(e => !e.open), onOpenProject, onDeleteProject);
+  };
 
   container.append(root);
   return root;
+}
+
+const formatDate = date => new Date(date).toLocaleString(document.documentElement.lang, { dateStyle: 'medium', timeStyle: 'short' });
+
+// The host and the last two parts of the path, which tell files apart
+function shortUrl(url) {
+  const { host, pathname } = new URL(url, location.href);
+  const parts = pathname.split('/').filter(Boolean);
+  return [host, ...(parts.length > 2 ? ['…', ...parts.slice(-2)] : parts)].join('/');
+}
+
+function formatSize(bytes) {
+  const [unit, factor] = bytes < 1024 * 1024 ? ['kilobyte', 1024] : ['megabyte', 1024 * 1024];
+  return new Intl.NumberFormat(document.documentElement.lang, { style: 'unit', unit, maximumFractionDigits: 1 }).format(bytes / factor);
 }

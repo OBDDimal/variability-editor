@@ -1,4 +1,5 @@
 import { createEditor } from './editor.js';
+import { documentName } from './model/meta.js';
 import { FORMATS, FILE_ACCEPT, parseModel } from './io/formats.js';
 import { pickFile, saveFile, fetchText, baseName, nameOfUrl } from './io/fileAccess.js';
 import { createMenuBar } from './ui/menuBar.js';
@@ -9,24 +10,56 @@ import { openImportDialog } from './ui/importDialog.js';
 import { openSaveDialog } from './ui/saveDialog.js';
 import { openShareDialog } from './ui/shareDialog.js';
 import { isEncodedModel, decodeModel, shareLink } from './io/shareLink.js';
-import { confirmDialog } from './ui/modal.js';
+import { createZip, readZip } from './io/zip.js';
+import { projectEntries, readProject } from './io/projectArchive.js';
+import { Autosave } from './storage/autosave.js';
+import { confirmDialog, noticeDialog, closeModals } from './ui/modal.js';
 import { showToast } from './ui/toast.js';
 import { t } from './i18n/i18n.js';
 
 const EXAMPLES = [
   {
-    labelKey: 'app.example.berkeley',
+    name: 'BerkeleyDB',
     url: 'https://raw.githubusercontent.com/FeatureIDE/FeatureIDE/develop/plugins/de.ovgu.featureide.examples/featureide_examples/FeatureModels/BerkeleyDB/model.xml'
   }
 ];
 
+const OPEN_ACCEPT = `${FILE_ACCEPT},.zip`; // model files and project archives
+const VIEW_SAVE_DELAY = 300; // ms; folding and navigating are saved in bunches
+const TAB_KEY = 'fme:project'; // sessionStorage: the project of this tab, kept across reloads
+const RELOAD_WAIT = 1000; // ms for the page before a reload to let go of its project
+const HANDOVER_WAIT = 3000; // ms for another tab to hand over before it is taken from it
 
-// The application around the editor: menu bar, landing page, dialogs, and the
-// life cycle of the open model (open, save, close). At most one model is open.
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+// The application around the editor: menu bar, landing page, dialogs, and the life cycle
+// of this tab's project (open, autosave, save, close, hand over). A tab has at most one;
+// other tabs have others.
 export class App {
   // menubar: <nav> element; workspace: the element the editor and landing page fill
-  constructor({ menubar, workspace }) {
+  // settings: the user's configuration; store: ProjectStore, or null without storage
+  // locks: see storage/locks.js; channel: BroadcastChannel to the other tabs;
+  // session: the tab's sessionStorage, or null
+  constructor({ menubar, workspace, settings, store, locks, channel, session }) {
+    this.menubar = menubar;
     this.workspace = workspace;
+    this.settings = settings;
+    this.store = store;
+    this.locks = locks;
+    this.channel = channel;
+    this.session = session;
+    this.holder = newId(); // tells this page's writes from those of other pages
+    this.projectId = null; // of the open project, if it is stored
+    this.release = null; // of its lock
+    this.refused = new Set(); // projects another tab would not hand over
+    this.autosave = store && new Autosave({
+      write: async () => !this.projectId || store.save(this.record()),
+      onRefused: () => this.handedOver(),
+      onError: error => {
+        console.error(error);
+        showToast(t('toast.autosaveFailed', { message: error.message }), { type: 'error' });
+      }
+    });
     this.editor = null;
     this.landing = null;
     this.dirty = false; // the model changed since it was opened or saved
@@ -35,83 +68,306 @@ export class App {
       { label: t('menu.file'), entries: () => fileMenu(this) },
       { label: t('menu.view'), entries: () => viewEntries(this.editor) }
     ]);
-    window.addEventListener('beforeunload', e => { if (this.dirty) e.preventDefault(); });
+    window.addEventListener('beforeunload', e => { if (this.unsaved) e.preventDefault(); });
+    channel.addEventListener('message', ({ data }) => this.onMessage(data));
   }
 
-  // Opens the model of `?model=` if given, otherwise shows the landing page
+  // Opens the model of `?model=` if given, otherwise what this tab had open before a
+  // reload; a new tab shows the landing page
   async start(params) {
-    if (!params.has('model')) return this.showLanding();
+    window.addEventListener('pagehide', () => this.autosave?.flush());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.autosave?.flush();
+      else this.listProjects();
+    });
+    const previous = this.session?.getItem(TAB_KEY);
+    if (!params.has('model')) return this.resume(previous);
+
     try {
       const value = params.get('model');
       if (isEncodedModel(value)) {
         const data = parseModel(JSON.stringify(decodeModel(value)), 'json'); // the checks every model gets
-        this.show(data, data.meta?.name || 'shared-model');
+        await this.load(data, documentName('shared-model', data));
       } else {
-        this.show(parseModel(await fetchText(value)), nameOfUrl(value), value);
+        const data = parseModel(await fetchText(value));
+        await this.load(data, documentName(nameOfUrl(value), data), { sourceUrl: new URL(value, location.href).href });
       }
+      this.forgetModelParam(); // a reload brings back the project with its edits, not the link
     } catch (error) {
       console.error(error);
-      this.showLanding(error.message);
+      await this.resume(previous);
+      if (this.editor) showToast(error.message, { type: 'error' });
+      else this.showLanding(error.message);
     }
   }
 
-  showLanding(error = '') {
-    this.landing?.remove();
-    this.landing = showLanding(this.workspace, {
-      examples: EXAMPLES.map(({ labelKey, url }) => ({ label: t(labelKey), url })),
-      error,
-      accept: FILE_ACCEPT,
-      onUrl: url => this.importFrom({ url }),
-      onFile: file => this.openFileObject(file)
-    });
-    document.title = t('app.title');
+  // The tab's project again, if no other tab has it (a duplicated tab), else the landing page
+  async resume(id) {
+    try {
+      const release = id && this.store && await this.locks.hold(id, { wait: RELOAD_WAIT, onLost: () => this.handedOver(id) });
+      if (release && await this.openStored(id, release)) return;
+    } catch (error) {
+      console.error(error);
+      return this.showLanding(t('toast.restoreFailed', { message: error.message }));
+    }
+    this.session?.removeItem(TAB_KEY);
+    this.showLanding();
   }
 
-  // Replaces the open model (if any) by `data` = { features, constraints }; `url` is where
-  // it came from, if it came from a URL
-  show(data, name, url = null) {
+  forgetModelParam() {
+    const url = new URL(location.href);
+    url.searchParams.delete('model');
+    history.replaceState(history.state, '', url);
+  }
+
+  // The open project as it is stored
+  record() {
+    const { editor, projectId: id, holder, sourceUrl, dirty } = this;
+    return {
+      id, holder, name: editor.name, model: editor.model.toJSON(), view: editor.persistentView(),
+      sourceUrl, dirty, updatedAt: Date.now()
+    };
+  }
+
+  showLanding(error = '') {
+    this.menubar.classList.add('fme-menubar-bare');
+    this.landing?.remove();
+    this.landing = showLanding(this.workspace, {
+      examples: EXAMPLES,
+      error,
+      accept: OPEN_ACCEPT,
+      onUrl: url => this.importFrom({ url }),
+      onFile: file => this.openFileObject(file),
+      onOpenProject: entry => this.openProject(entry),
+      onTakeOver: entry => this.takeOver(entry),
+      onDeleteProject: entry => this.deleteProject(entry)
+    });
+    document.title = t('app.title');
+    this.listProjects();
+  }
+
+  // Fills the landing page's lists of projects open elsewhere and of closed ones
+  async listProjects() {
+    const { landing, store } = this;
+    if (!landing) return;
+    try {
+      const entries = store ? await store.list(await this.locks.held()) : [];
+      if (landing === this.landing) landing.setProjects(entries);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  // Opens a project no tab has
+  async openProject({ id, name }) {
+    try {
+      const release = await this.locks.hold(id, { onLost: () => this.handedOver(id) });
+      if (!release || !(await this.openStored(id, release))) this.listProjects();
+    } catch (error) {
+      console.error(error);
+      showToast(t('toast.openFailed', { filename: name, message: error.message }), { type: 'error' });
+    }
+  }
+
+  // Opens a project another tab has: that tab is asked to hand it over, and it is taken
+  // from a tab that does not answer
+  async takeOver({ id, name }) {
+    const confirmed = await confirmDialog({
+      title: t('takeover.title'),
+      message: t('takeover.message', { name }),
+      confirmLabel: t('takeover.confirm')
+    });
+    if (!confirmed) return;
+    try {
+      const onLost = () => this.handedOver(id);
+      this.refused.delete(id);
+      const waiting = this.locks.hold(id, { wait: HANDOVER_WAIT, onLost });
+      this.channel.postMessage({ type: 'take', id });
+      let release = await waiting;
+      if (!release && this.refused.has(id)) return showToast(t('toast.takeRefused', { name }), { type: 'error' });
+      release ??= await this.locks.hold(id, { steal: true, onLost });
+      if (!release || !(await this.openStored(id, release))) this.listProjects();
+    } catch (error) {
+      console.error(error);
+      showToast(t('toast.openFailed', { filename: name, message: error.message }), { type: 'error' });
+    }
+  }
+
+  async deleteProject({ id, name }) {
+    const confirmed = await confirmDialog({
+      title: t('projects.deleteTitle'),
+      message: t('projects.deleteMessage', { name }),
+      confirmLabel: t('projects.delete')
+    });
+    if (!confirmed) return;
+    const release = await this.locks.hold(id); // not while a tab has it open
+    if (release) {
+      await this.store.remove(id);
+      release();
+      this.channel.postMessage({ type: 'changed' });
+    }
+    this.listProjects();
+  }
+
+  // Shows the stored project `id`, whose lock is held. False if there is none (any more).
+  async openStored(id, release) {
+    try {
+      const project = await this.store.claim(id, this.holder);
+      if (!project) {
+        release();
+        return false;
+      }
+      const data = parseModel(JSON.stringify(project.model), 'json');
+      this.leave(); // a second click may have opened another in the meantime
+      this.adopt(id, release);
+      this.open(data, project.name, project);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    this.afterSwitch();
+    return true;
+  }
+
+  // Makes a new project of `data` = { features, constraints } and shows it; the one open
+  // here goes to the closed projects. False if that did not happen.
+  //   sourceUrl:   where it came from, if it came from a URL
+  //   view, files: of an imported project
+  async load(data, name, { view, files = [], sourceUrl = null } = {}) {
+    if (!(await this.mayLeave())) return false;
+    let id = null, release = null;
+    if (this.store) {
+      id = newId();
+      release = await this.locks.hold(id, { onLost: () => this.handedOver(id) });
+      const model = { features: data.features, constraints: data.constraints, meta: data.meta };
+      try {
+        await this.store.add({ id, holder: this.holder, name, model, view, sourceUrl, dirty: false, updatedAt: Date.now() }, files);
+      } catch (error) {
+        release();
+        console.error(error);
+        showToast(t('toast.autosaveFailed', { message: error.message }), { type: 'error' });
+        return false;
+      }
+    } else if (files.length) {
+      showToast(t('toast.filesNotKept'), { type: 'error' });
+    }
+    this.leave();
+    this.adopt(id, release);
+    this.open(data, name, { view, sourceUrl });
+    this.afterSwitch();
+    return true;
+  }
+
+  // Saves what is waiting. False when the open model has edits that only this page holds
+  // and the user does not want to lose them.
+  async mayLeave() {
+    if (!this.editor) return true;
+    if (this.autosave) {
+      if (this.dirty) this.autosave.schedule(); // tries again what could not be written
+      await this.autosave.flush();
+    }
+    if (!this.unsaved) return true;
+    return confirmDialog({ title: t('discard.title'), message: t('discard.message'), confirmLabel: t('discard.confirm') });
+  }
+
+  adopt(id, release) {
+    this.projectId = id;
+    this.release = release;
+    if (id) this.session?.setItem(TAB_KEY, id);
+  }
+
+  // Lets go of the open project; it stays stored
+  leave() {
+    this.autosave?.cancel();
+    this.release?.();
+    this.release = null;
+    this.projectId = null;
+    this.session?.removeItem(TAB_KEY);
     this.editor?.destroy();
+    this.editor = null;
+    this.dirty = false;
+  }
+
+  // Which projects are open changed: applies the limits and tells the other tabs
+  async afterSwitch() {
+    if (!this.store) return;
+    try {
+      await this.store.tidy(await this.locks.held());
+      this.channel.postMessage({ type: 'changed' });
+      this.listProjects();
+      if (!(await navigator.storage.persisted())) await navigator.storage.persist();
+    } catch (error) {
+      console.warn(error); // e.g. no persistent storage here: the browser decides
+    }
+  }
+
+  async onMessage({ type, id }) {
+    if (type === 'changed') return this.listProjects();
+    if (type === 'refused') return this.refused.add(id);
+    if (type !== 'take' || id !== this.projectId) return;
+    await this.autosave.flush();
+    if (this.autosave.pending) this.channel.postMessage({ type: 'refused', id }); // could not be saved
+    else this.handedOver(id);
+  }
+
+  // Another tab has this tab's project now: close it here and say so
+  handedOver(id = this.projectId) {
+    if (!id || id !== this.projectId) return;
+    closeModals();
+    this.leave();
+    document.title = t('app.title');
+    noticeDialog({ title: t('takeover.lostTitle'), message: t('takeover.lost'), onClose: () => this.showLanding() });
+  }
+
+  // Puts a model into the editor without touching storage
+  open(data, name, { view, sourceUrl = null, dirty = false }) {
     this.landing?.remove();
     this.landing = null;
-    this.editor = createEditor(this.workspace, data, { name });
-    this.dirty = false;
-    this.sourceUrl = url ? new URL(url, location.href).href : null;
+    this.menubar.classList.remove('fme-menubar-bare');
+    this.dirty = dirty;
+    this.sourceUrl = sourceUrl;
+    this.editor = createEditor(this.workspace, data, {
+      name,
+      view,
+      settings: this.settings,
+      onViewChange: () => this.autosave?.schedule(VIEW_SAVE_DELAY)
+    });
     this.editor.model.on('change', () => {
       this.dirty = true;
       this.sourceUrl = null; // the file no longer is the model
+      this.autosave?.schedule();
     });
     document.title = t('app.titleWithModel', { name, title: t('app.title') });
   }
 
-  showImported = ({ data, name, url }) => this.show(data, name, url);
+  showImported = ({ data, name, url }) => this.load(data, documentName(name, data), { sourceUrl: new URL(url, location.href).href });
 
-  // False when there are unsaved changes and the user does not want to lose them
-  async confirmDiscard() {
-    if (!this.dirty) return true;
-    return confirmDialog({
-      title: t('discard.title'),
-      message: t('discard.message'),
-      confirmLabel: t('discard.confirm')
-    });
+  // Whether leaving the page now would lose changes
+  get unsaved() {
+    return this.dirty && (!this.autosave || this.autosave.pending);
   }
 
   // File > Import from URL…, and the landing page: the import dialog, prefilled
-  async importFrom(source = {}) {
-    if (!(await this.confirmDiscard())) return;
+  importFrom(source = {}) {
     openImportDialog({ ...source, onImport: this.showImported });
   }
 
   // File > Open…
   async openFile() {
-    if (!(await this.confirmDiscard())) return;
-    const file = await pickFile(FILE_ACCEPT);
+    const file = await pickFile(OPEN_ACCEPT);
     if (file) await this.openFileObject(file);
   }
 
-  // Reads a file (chosen or dropped) and shows its model, or says why that is not possible
+  // Reads a file (chosen or dropped): a model or a project archive; says why if it cannot
   async openFileObject(file) {
     try {
-      this.show(parseModel(await file.text()), baseName(file.name));
+      if (await file.slice(0, 2).text() === 'PK') {
+        const { name, model, view, files } = readProject(await readZip(file));
+        await this.load(parseModel(JSON.stringify(model), 'json'), name, { view, files });
+      } else {
+        const data = parseModel(await file.text());
+        await this.load(data, documentName(baseName(file.name), data));
+      }
     } catch (error) {
       showToast(t('toast.openFailed', { filename: file.name, message: error.message }), { type: 'error' });
     }
@@ -149,6 +405,7 @@ export class App {
       const filename = await saveFile(blob, `${this.editor.name}.${format.extension}`, { description: format.label, extension: format.extension });
       if (!filename) return;
       this.dirty = false;
+      this.autosave?.schedule();
       showToast(t('toast.saved', { filename }));
       warnings.forEach(warning => showToast(warning, { type: 'info' }));
     } catch (error) {
@@ -156,11 +413,26 @@ export class App {
     }
   }
 
+  // File > Export project: the model in all formats and the stored files, as a ZIP
+  async exportProject() {
+    try {
+      const { entries, warnings } = projectEntries({ ...this.record(), files: await this.store?.files(this.projectId) ?? [] });
+      const filename = await saveFile(await createZip(entries), `${this.editor.name}.zip`, { description: 'ZIP', extension: 'zip' });
+      if (!filename) return;
+      this.dirty = false;
+      this.autosave?.schedule();
+      showToast(t('toast.exported', { filename }));
+      warnings.forEach(warning => showToast(warning, { type: 'info' }));
+    } catch (error) {
+      console.error(error);
+      showToast(t('toast.exportFailed', { message: error.message }), { type: 'error' });
+    }
+  }
+
   async closeModel() {
-    if (!(await this.confirmDiscard())) return;
-    this.editor.destroy();
-    this.editor = null;
-    this.dirty = false;
+    if (!(await this.mayLeave())) return;
+    this.leave();
     this.showLanding();
+    this.afterSwitch();
   }
 }

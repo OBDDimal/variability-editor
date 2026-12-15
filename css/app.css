@@ -42,6 +42,9 @@
   outline-offset: -2px;
 }
 
+/* While no model is open the menus have nothing to act on; the brand stays */
+.fme-menubar-bare .fme-menubar-title { display: none; }
+
 /* Buttons */
 .fme-button {
   padding: 6px 14px;
@@ -121,36 +124,41 @@
   inset: 0;
   z-index: 5000;
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 10vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 12px;
+  padding: 24px 0;
+  overflow-y: auto;
   background: rgba(120, 130, 140, 0.35);
   font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 .fme-landing-card {
-  width: min(520px, calc(100vw - 32px));
-  padding: 24px 28px;
+  flex: none;
+  width: min(820px, calc(100vw - 32px));
+  padding: 16px;
   background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
+  border: 1px solid #b0bec5;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   color: #222;
 }
-.fme-landing-card h1 { margin: 0 0 12px; font-size: 22px; }
-.fme-landing-card h2 { margin: 20px 0 6px; font-size: 13px; color: #607d8b; font-weight: 600; text-transform: uppercase; }
-.fme-landing-error { min-height: 1.4em; margin: 0 0 4px; color: #d32f2f; }
+.fme-landing-card h2 { margin: 12px 0 6px; font-size: 13px; color: #607d8b; font-weight: 600; text-transform: uppercase; }
+.fme-landing-error { margin: 0 0 8px; color: #d32f2f; }
+.fme-landing-error:empty { display: none; }
 .fme-landing-url { display: flex; gap: 8px; }
 .fme-landing-url input {
   flex: 1;
   padding: 8px 10px;
   border: 1px solid #b0bec5;
-  border-radius: 6px;
+  border-radius: 4px;
   font: 14px system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 .fme-landing-drop {
   margin-top: 12px;
   padding: 28px 12px;
   border: 2px dashed #b0bec5;
-  border-radius: 8px;
+  border-radius: 4px;
   color: #607d8b;
   text-align: center;
   cursor: pointer;
@@ -163,7 +171,72 @@
   color: #1976d2;
   outline: none;
 }
-.fme-landing-examples { margin: 0; padding-left: 20px; }
+.fme-landing-browser { padding-top: 8px; }
+.fme-tablist { display: flex; gap: 4px; border-bottom: 1px solid #b0bec5; }
+.fme-tab {
+  margin-bottom: -1px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: #607d8b;
+  font: inherit;
+  cursor: pointer;
+}
+.fme-tab:hover { color: #222; }
+.fme-tab[aria-selected="true"] { border-bottom-color: #1976d2; color: #1976d2; font-weight: 600; }
+/* A fixed height, so the page does not jump when switching tabs */
+.fme-tabpanel { height: 240px; padding-top: 8px; overflow-y: auto; }
+.fme-landing-empty { margin: 8px 0; color: #607d8b; }
+/* The closed projects need a heading of their own only below the open ones */
+.fme-landing-closed h2 { display: none; }
+.fme-landing-elsewhere:not([hidden]) + .fme-landing-closed h2 { display: block; }
+.fme-landing .fme-button { border-radius: 4px; }
+.fme-project-list { margin: 0; padding: 0; list-style: none; }
+.fme-project-list li { display: flex; align-items: center; gap: 8px; }
+.fme-project-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #222;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fme-project-open:hover,
+.fme-project-open:focus-visible { background: #eef5fc; }
+.fme-project-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fme-project-detail { color: #607d8b; font-size: 12px; white-space: nowrap; }
+.fme-delete {
+  flex: none;
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: #d32f2f;
+  cursor: pointer;
+}
+.fme-delete:hover { background: #b71c1c; }
+/* The Font Awesome trash can, in white */
+.fme-delete::before {
+  content: '';
+  display: block;
+  height: 14px;
+  background: #fff;
+  mask: url('@fortawesome/fontawesome-free/svgs/solid/trash-can.svg') center / contain no-repeat;
+}
 
 /* Forms in dialogs (export) */
 .fme-form {
