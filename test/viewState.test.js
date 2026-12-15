@@ -51,3 +51,35 @@ test('keepChildVisible keeps one child through a restore', () => {
   assert(v.isShown(m.root, childPath(A, 'C')));
   assert(!v.isShown(m.root, childPath(A, 'B')) && !v.isShown(m.root, childPath(A, 'D')));
 });
+
+test('hiding every child collapses the parent instead', () => {
+  const v = new ViewState();
+  const A = childPath(ROOT_PATH, 'A');
+  v.hideSiblings(A, [0], 3);
+  v.hideSiblings(A, [1, 2], 3);
+  assert(v.isCollapsed(A));
+  assert.deepEqual(v.hiddenGroups(A), []);
+});
+
+test('collapseAbove elides what is between the root and the feature', () => {
+  const m = new FeatureModel({ features: { name: 'R', children: [
+    { name: 'A', children: [{ name: 'B', children: [{ name: 'C' }, { name: 'C2' }] }, { name: 'B2' }] },
+    { name: 'Z' }] } });
+  const v = new ViewState();
+  const A = childPath(ROOT_PATH, 'A'), B = childPath(A, 'B'), C = childPath(B, 'C');
+  v.collapseAbove(m.root, C);
+  assert(v.isElided(A) && v.isElided(B) && v.isShown(m.root, C));
+  assert(v.isShown(m.root, childPath(ROOT_PATH, 'Z')));
+  assert(!v.isShown(m.root, childPath(A, 'B2')) && !v.isShown(m.root, childPath(B, 'C2')));
+});
+
+test('a hidden feature comes back folded', () => {
+  const m = new FeatureModel({ features: { name: 'R', children: [
+    { name: 'A', children: [{ name: 'B', children: [{ name: 'C' }] }] }, { name: 'Z' }] } });
+  const v = new ViewState();
+  const A = childPath(ROOT_PATH, 'A'), B = childPath(A, 'B');
+  v.foldChildren(m.root, ROOT_PATH, [0]);
+  v.hideSiblings(ROOT_PATH, [0], 2);
+  v.unfoldAround(m.root, ROOT_PATH);
+  assert(v.isShown(m.root, A) && v.isCollapsed(A) && v.isCollapsed(B));
+});

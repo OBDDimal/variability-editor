@@ -6,6 +6,11 @@ import { t } from '../i18n/i18n.js';
 const MANIFEST = 'project.json';
 const VERSION = 1;
 
+// The name of the file the model is written to in a format of FORMATS
+export const modelFileName = (name, format) => `${baseSegment(name)}.${format.extension}`;
+export const factLabelFileName = name => `${baseSegment(name)}-fact-label.json`;
+const baseSegment = name => safeSegment(name) || 'feature-model';
+
 // Writing and reading the contents of a project archive:
 //   project.json        what is in the archive, and which revision each file belongs to
 //   model/<name>.<ext>  the model in every format, written from its current state
@@ -14,12 +19,11 @@ const VERSION = 1;
 // Returns { entries: [{ path, data }], warnings } for createZip.
 export function projectEntries({ name, model, view, files = [] }) {
   const revision = modelRevision(model);
-  const fileName = safeSegment(name) || 'feature-model';
   const warnings = [];
   const formats = FORMATS.map(format => {
     const result = format.serialize(model);
     warnings.push(...result.warnings);
-    return { path: `model/${fileName}.${format.extension}`, format: format.id, data: result.text };
+    return { path: `model/${modelFileName(name, format)}`, format: format.id, data: result.text };
   });
   const stored = files.map(file => {
     const stale = isStale(file, revision);

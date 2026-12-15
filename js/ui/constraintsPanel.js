@@ -2,7 +2,7 @@ import panelHtml from './constraintsPanel.html?raw';
 import { fromHtml } from './template.js';
 import { t } from '../i18n/i18n.js';
 import { boxStyle } from './boxStyle.js';
-import { fillSelect } from './form.js';
+import { createSearchBar, menuOption } from './searchBar.js';
 import { constraintLabel, featureNamesIn } from '../model/constraints.js';
 import { constraintMetrics, formatConstraint } from '../model/constraintFormat.js';
 
@@ -41,7 +41,7 @@ export class ConstraintsPanel {
     this.element.id = 'fme-constraints-panel';
     this.element.className = 'fme-constraints-panel';
     this.element.append(fromHtml(panelHtml));
-    fillSelect(this.element.querySelector('.fme-constraints-filter'), FILTERS.map(id => ({ id, label: t(`constraints.filter.${id}`) })));
+    this.addSearchBar();
     this.element.querySelector('thead tr').append(...COLUMNS.map(column => {
       const th = document.createElement('th');
       th.dataset.key = column.key;
@@ -50,7 +50,6 @@ export class ConstraintsPanel {
       th.textContent = column.key === 'index' ? '#' : t(`constraints.column.${column.key}`);
       return th;
     }));
-    this.element.querySelector('.fme-constraints-filter').value = this.filter;
     this.element.querySelector('.fme-constraints-wrap input').checked = this.wrap;
     container.appendChild(this.element);
     this.panelBox = boxStyle(this.element);
@@ -65,6 +64,31 @@ export class ConstraintsPanel {
     this.bindToolbar();
     this.resizeObserver = new ResizeObserver(() => { if (this.wrap) this.renderBody(); });
     this.resizeObserver.observe(this.scroll);
+  }
+
+  addSearchBar() {
+    const options = FILTERS.map(id => menuOption({
+      type: 'radio', name: 'fme-constraints-filter', value: id, text: t(`constraints.filter.${id}`), checked: id === this.filter
+    }));
+    const bar = createSearchBar({
+      placeholder: t('constraints.searchPlaceholder'),
+      label: t('constraints.searchLabel'),
+      options: options.map(option => option.element),
+      menuAbove: true,
+      signal: this.abort.signal
+    });
+    bar.setFiltering(this.filter !== 'all');
+    bar.input.addEventListener('input', () => {
+      this.search = bar.input.value;
+      this.renderBody();
+    });
+    options.forEach(({ input }) => input.addEventListener('change', () => {
+      this.filter = input.value;
+      bar.setFiltering(this.filter !== 'all');
+      this.storeSettings();
+      this.renderBody();
+    }));
+    this.element.querySelector('.fme-constraints-title').after(bar.element);
   }
 
   limitHeight(height) {
@@ -115,15 +139,6 @@ export class ConstraintsPanel {
 
   bindToolbar() {
     const root = this.element;
-    root.querySelector('.fme-constraints-search').addEventListener('input', e => {
-      this.search = e.target.value;
-      this.renderBody();
-    });
-    root.querySelector('.fme-constraints-filter').addEventListener('change', e => {
-      this.filter = e.target.value;
-      this.storeSettings();
-      this.renderBody();
-    });
     root.querySelector('.fme-constraints-wrap input').addEventListener('change', e => {
       this.wrap = e.target.checked;
       this.storeSettings();

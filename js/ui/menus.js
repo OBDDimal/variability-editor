@@ -30,9 +30,12 @@ export function nodeMenu(editor, viewNode) {
     ] },
     { label: t('node.rename'), action: () => editor.promptRename(viewNode) },
     { label: t('node.hide'), disabled: !parent, action: hide([idx]) },
-    { label: t('node.hideMore'), disabled: !parent, submenu: [
+    { label: t('node.hideMore'), submenu: [
       { label: t('node.hideLeft'), disabled: idx <= 0, action: hide(range(0, idx)) },
-      { label: t('node.hideRight'), disabled: idx < 0 || idx >= siblings.length - 1, action: hide(range(idx + 1, siblings.length)) }
+      { label: t('node.hideRight'), disabled: idx < 0 || idx >= siblings.length - 1, action: hide(range(idx + 1, siblings.length)) },
+      { separator: true },
+      { label: t('node.collapseAbove'), disabled: !editor.canCollapseAbove(path), action: () => editor.collapseAbove(path) },
+      { label: t('node.collapseBelow'), disabled: !node.children?.length || viewNode.collapsed, action: () => editor.toggleCollapsed(path) }
     ] }
   ];
 }

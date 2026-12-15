@@ -1,0 +1,49 @@
+<aside class="fme-sidebar" data-i18n-aria-label="sidebar.label">
+  <!-- One button and one panel per tab, tied by aria-controls; the rail stays when collapsed -->
+  <div class="fme-sidebar-rail" role="tablist" aria-orientation="vertical">
+    <button type="button" class="fme-sidebar-tab fme-sidebar-tab-files" role="tab" id="fme-sidebar-tab-files" aria-controls="fme-sidebar-files" data-i18n-title="files.title" data-i18n-aria-label="files.title"></button>
+    <button type="button" class="fme-sidebar-tab fme-sidebar-tab-facts" role="tab" id="fme-sidebar-tab-facts" aria-controls="fme-sidebar-facts" data-i18n-title="facts.title" data-i18n-aria-label="facts.title"></button>
+  </div>
+  <div class="fme-sidebar-body">
+    <section class="fme-sidebar-panel" role="tabpanel" id="fme-sidebar-files" aria-labelledby="fme-sidebar-tab-files">
+      <header class="fme-sidebar-header">
+        <h2 data-i18n="files.title"></h2>
+        <button type="button" class="fme-sidebar-collapse" data-i18n-title="sidebar.collapse" data-i18n-aria-label="sidebar.collapse"></button>
+      </header>
+      <div class="fme-sidebar-content">
+        <details class="fme-file-group" data-group="formats" open>
+          <summary data-i18n="files.group.formats"></summary>
+          <ul></ul>
+        </details>
+        <details class="fme-file-group" data-group="analyses" open>
+          <summary data-i18n="files.group.analyses"></summary>
+          <ul></ul>
+        </details>
+        <details class="fme-file-group" data-group="misc" open>
+          <summary data-i18n="files.group.misc"></summary>
+          <ul></ul>
+        </details>
+      </div>
+    </section>
+    <section class="fme-sidebar-panel" role="tabpanel" id="fme-sidebar-facts" aria-labelledby="fme-sidebar-tab-facts">
+      <header class="fme-sidebar-header">
+        <h2><span data-i18n="facts.title"></span> <a href="https://dl.acm.org/doi/abs/10.1145/3503229.3547025" target="_blank" rel="noopener noreferrer">(Horcas et al., SPLC'22)</a></h2>
+        <button type="button" class="fme-sidebar-collapse" data-i18n-title="sidebar.collapse" data-i18n-aria-label="sidebar.collapse"></button>
+      </header>
+      <div class="fme-facts-toolbar"></div>
+      <div class="fme-sidebar-content">
+        <article class="fme-facts">
+          <h3 class="fme-facts-name"></h3>
+          <section class="fme-facts-description">
+            <h4 data-i18n="meta.description"></h4>
+            <p></p>
+          </section>
+          <p class="fme-facts-author"><strong data-i18n="meta.author"></strong>: <span></span></p>
+          <ul class="fme-facts-list"></ul>
+          <p class="fme-facts-empty" data-i18n="facts.noMatch" hidden></p>
+        </article>
+      </div>
+    </section>
+    <div class="fme-sidebar-resize" data-i18n-title="sidebar.resize"></div>
+  </div>
+</aside>

@@ -23,7 +23,8 @@ import { openExportDialog, DEFAULT_EXPORT_SETTINGS } from './ui/exportDialog.js'
 export class FeatureModelEditor {
   // `options.name` is the document name, used for exported file names.
   // `options.view` restores a view state (ViewState.toData), `options.settings` holds the
-  // configuration, `options.onViewChange` is called whenever the diagram was redrawn.
+  // configuration, `options.onViewChange` is called whenever the diagram was redrawn,
+  // `options.leftInset()` tells how much of the container's left edge is covered.
   constructor(container, model, options = {}) {
     this.name = options.name ?? 'feature-model';
     this.model = model;
@@ -39,6 +40,7 @@ export class FeatureModelEditor {
     if (!options.view) this.view.collapseDeeperThan(model.root, 1);
 
     this.treeView = new TreeView(container, {
+      leftInset: options.leftInset,
       handlers: {
         onNodeClick: viewNode => this.goTo(viewNode.path),
         onIndicatorClick: viewNode => this.expandIndicator(viewNode),
@@ -48,6 +50,7 @@ export class FeatureModelEditor {
       }
     });
     this.legend = new Legend(container, {
+      leftInset: options.leftInset,
       bottomInset: () => this.constraintsPanel.element.offsetHeight,
       onPlace: placement => this.settings.set('legend', placement)
     });
@@ -176,10 +179,36 @@ export class FeatureModelEditor {
     this.render();
   }
 
+  // `indices`: of the children of the parent of `path`; they are hidden with their subtrees folded
   hideSiblings(path, indices) {
-    this.temps.delete(parentOf(path)); // the user's own hiding is permanent
-    this.view.hideSiblings(parentOf(path), indices);
+    const parentPath = parentOf(path);
+    const { children } = this.model.parent(path);
+    const gone = indices.map(i => childPath(parentPath, children[i].name));
+    const isGone = key => gone.some(p => key === p || key?.startsWith(p + PATH_SEP));
+    this.temps.delete(parentPath); // the user's own hiding is permanent
+    for (const key of this.temps.keys()) if (isGone(key)) this.temps.delete(key);
+    if (isGone(this.cursor)) {
+      this.keepVisible(parentPath);
+      this.clearHighlight(); // the selected feature is hidden
+    }
+    this.view.foldChildren(this.model.root, parentPath, indices);
+    this.view.hideSiblings(parentPath, indices, children.length);
     this.render();
+  }
+
+  // Shows the feature right below the root, the levels in between as dots
+  collapseAbove(path) {
+    this.temps.clear(); // the user's own folding is permanent
+    this.view.collapseAbove(this.model.root, path);
+    this.render();
+  }
+
+  // Whether there are levels between the root and the feature that are not elided
+  canCollapseAbove(path) {
+    for (let p = parentOf(path); p !== null && parentOf(p) !== null; p = parentOf(p)) {
+      if (!this.view.isElided(p)) return true;
+    }
+    return false;
   }
 
   // Click on an indicator: show the hidden siblings, or expand the top elided level

@@ -183,7 +183,7 @@
 /* Legend snapped to a border: flush on that axis, free along the border */
 #fme-legend.fme-snap-top { top: 0; }
 #fme-legend.fme-snap-bottom { bottom: var(--fme-panel-height, 0px); } /* the separator above the constraints panel */
-#fme-legend.fme-snap-left { left: 0; }
+#fme-legend.fme-snap-left { left: var(--fme-sidebar-width, 0px); }
 #fme-legend.fme-snap-right { right: 0; }
 
 /* Subtle border hints shown while the legend is dragged */
@@ -196,9 +196,9 @@
 }
 .fme-snap-hint-visible { display: block; }
 .fme-snap-hint-active { background: rgba(128, 128, 128, 0.45); }
-.fme-snap-hint-top { left: 0; right: 0; top: 0; height: 4px; }
-.fme-snap-hint-bottom { left: 0; right: 0; bottom: var(--fme-panel-height, 0px); height: 4px; }
-.fme-snap-hint-left { left: 0; top: 0; bottom: var(--fme-panel-height, 0px); width: 4px; }
+.fme-snap-hint-top { left: var(--fme-sidebar-width, 0px); right: 0; top: 0; height: 4px; }
+.fme-snap-hint-bottom { left: var(--fme-sidebar-width, 0px); right: 0; bottom: var(--fme-panel-height, 0px); height: 4px; }
+.fme-snap-hint-left { left: var(--fme-sidebar-width, 0px); top: 0; bottom: var(--fme-panel-height, 0px); width: 4px; }
 .fme-snap-hint-right { right: 0; top: 0; bottom: var(--fme-panel-height, 0px); width: 4px; }
 #fme-legend .fme-legend-drag-handle {
   background: var(--fme-legend-handle-bg);
@@ -213,7 +213,7 @@
 /* Constraints panel */
 .fme-constraints-panel {
   position: absolute;
-  left: 0;
+  left: var(--fme-sidebar-width, 0px);
   right: 0;
   bottom: 0;
   height: 190px;
@@ -251,17 +251,7 @@
   font-weight: normal;
   color: #7b8794;
 }
-.fme-constraints-search {
-  width: 260px;
-}
-.fme-constraints-toolbar input[type="search"],
-.fme-constraints-toolbar select {
-  padding: 3px 8px;
-  border: 1px solid #c5ced8;
-  border-radius: 4px;
-  font: inherit;
-  background: #fff;
-}
+.fme-constraints-toolbar .fme-searchbar { flex: 0 1 300px; }
 .fme-constraints-wrap {
   display: flex;
   align-items: center;
@@ -408,6 +398,7 @@
 
 /* Drag cursor utility */
 .fme-cursor-ns-resize { cursor: ns-resize !important; }
+.fme-cursor-ew-resize, .fme-cursor-ew-resize * { cursor: ew-resize !important; }
 
 /* Badge for collapsed nodes */
 .fme-badge-rect {
@@ -605,6 +596,15 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
+.fme-toast-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1976d2;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .fme-toast-close {
   border: none;
   background: none;
@@ -664,7 +664,7 @@
 /* Feature search, bottom left above the constraints panel */
 .fme-search {
   position: absolute;
-  left: 8px;
+  left: calc(var(--fme-sidebar-width, 0px) + 8px);
   bottom: calc(var(--fme-panel-height, 0px) + 8px);
   width: 340px;
   display: flex;
@@ -674,10 +674,15 @@
   color: #1f2933;
   z-index: 900;
 }
-.fme-search-row {
+/* The search bar (searchBar.js): the same beside the diagram, over the constraints and in the sidebar */
+.fme-searchbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #1f2933;
 }
 .fme-search-field {
   position: relative;
@@ -688,6 +693,8 @@
 .fme-search-input {
   flex: 1 1 auto;
   min-width: 0;
+  height: 28px; /* as the filter button */
+  box-sizing: border-box;
   padding: 4px 26px 4px 8px; /* room for the clear button */
   border: 1px solid #c5ced8;
   border-radius: 4px;
@@ -737,6 +744,14 @@
   stroke-linejoin: round;
 }
 .fme-search-filter-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
   padding: 6px 10px;
   background: #fff;
   border: 1px solid #c5ced8;
@@ -744,7 +759,9 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   user-select: none;
 }
+.fme-searchbar-above .fme-search-filter-menu { top: auto; bottom: calc(100% + 4px); }
 .fme-search-filter-menu[hidden] { display: none; }
+.fme-search-filter-menu label { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
 .fme-search-results {
   margin: 0;
   padding: 2px 0;

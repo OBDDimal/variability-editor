@@ -33,6 +33,7 @@ function storageIfAllowed(name) {
   }
   const app = new App({
     menubar: document.getElementById('fme-menubar'),
+    main: document.getElementById('fme-main'),
     workspace: document.getElementById('app'),
     settings,
     store,

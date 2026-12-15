@@ -9,12 +9,14 @@ import { walkViewTree } from './viewTree.js';
 // to it (`.fme-snap-*` classes) at the position along the border where it was dropped,
 // and stays there when the window is resized.
 //   bottomInset(): height of what covers the bottom of the container (the constraints panel)
+//   leftInset(): width of what covers its left edge (the sidebar)
 //   onPlace(placement): the user dragged it; `placement` is what restore() takes
 export class Legend {
-  constructor(container, { bottomInset = () => 0, onPlace } = {}) {
+  constructor(container, { bottomInset = () => 0, leftInset = () => 0, onPlace } = {}) {
     this.container = container;
     this.abort = new AbortController();
     this.bottomInset = bottomInset;
+    this.leftInset = leftInset;
     this.onPlace = onPlace;
     this.element = document.createElement('div');
     this.element.id = 'fme-legend';
@@ -36,16 +38,22 @@ export class Legend {
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height - this.bottomInset() };
   }
 
+  // The CSS value for a distance from the left: the legend stays inside the container and
+  // clear of the sidebar when those change, and goes back when there is room again
+  leftValue(left) {
+    return `max(var(--fme-sidebar-width, 0px), min(${left}px, 100% - ${this.element.offsetWidth}px))`;
+  }
+
   // Snaps the legend flush to the given borders; it keeps its position along them
   snapTo(edges) {
     const area = this.area();
     const rect = this.element.getBoundingClientRect();
     const horizontal = edges.includes('left') || edges.includes('right');
     const vertical = edges.includes('top') || edges.includes('bottom');
-    const left = clamp(rect.left - area.left, 0, area.width - rect.width);
+    const left = clamp(rect.left - area.left, this.leftInset(), area.width - rect.width);
     const top = clamp(rect.top - area.top, 0, area.height - rect.height);
     EDGES.forEach(edge => this.element.classList.toggle(`fme-snap-${edge}`, edges.includes(edge)));
-    this.box.set({ left: horizontal ? null : `${left}px`, top: vertical ? null : `${top}px` });
+    this.box.set({ left: horizontal ? null : this.leftValue(left), top: vertical ? null : `${top}px` });
   }
 
   // Puts the legend where the user left it, as far as the window allows
@@ -54,7 +62,7 @@ export class Legend {
     const rect = this.element.getBoundingClientRect();
     this.box.clear();
     this.box.set({
-      left: `${clamp(left, 0, area.width - rect.width)}px`,
+      left: this.leftValue(clamp(left, this.leftInset(), area.width - rect.width)),
       top: `${clamp(top, 0, area.height - rect.height)}px`
     });
     this.element.dataset.placed = 'true';
@@ -92,9 +100,10 @@ export class Legend {
       if (!isDragging) return;
       const area = this.area();
       this.unsnap();
-      this.box.set({ left: `${e.clientX - area.left - offsetX}px`, top: `${e.clientY - area.top - offsetY}px` });
+      this.box.set({ left: this.leftValue(e.clientX - area.left - offsetX), top: `${e.clientY - area.top - offsetY}px` });
       legend.dataset.placed = 'true';
-      edges = edgesAt(e.clientX - area.left, e.clientY - area.top, area.width, area.height);
+      const inset = this.leftInset();
+      edges = edgesAt(e.clientX - area.left - inset, e.clientY - area.top, area.width - inset, area.height);
       this.showHints(edges);
     }, { signal });
     document.addEventListener('mouseup', () => {
@@ -145,7 +154,7 @@ export class Legend {
     const area = this.area();
     const legendRect = legend.getBoundingClientRect();
     this.box.set({
-      left: `${clamp(screen.x - area.left + 100, 0, area.width - legendRect.width)}px`,
+      left: this.leftValue(clamp(screen.x - area.left + 100, this.leftInset(), area.width - legendRect.width)),
       top: `${clamp(screen.y - area.top, 0, area.height - legendRect.height)}px`
     });
     legend.dataset.placed = 'true';

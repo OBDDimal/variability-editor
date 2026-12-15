@@ -3,15 +3,20 @@ import { documentName } from './model/meta.js';
 import { FORMATS, FILE_ACCEPT, parseModel } from './io/formats.js';
 import { pickFile, saveFile, fetchText, baseName, nameOfUrl } from './io/fileAccess.js';
 import { createMenuBar } from './ui/menuBar.js';
-import { fileMenu } from './ui/appMenus.js';
+import { fileMenu, analysisMenu } from './ui/appMenus.js';
 import { viewEntries } from './ui/menus.js';
 import { showLanding } from './ui/landing.js';
+import { Sidebar } from './ui/sidebar.js';
 import { openImportDialog } from './ui/importDialog.js';
 import { openSaveDialog } from './ui/saveDialog.js';
 import { openShareDialog } from './ui/shareDialog.js';
 import { isEncodedModel, decodeModel, shareLink } from './io/shareLink.js';
 import { createZip, readZip } from './io/zip.js';
 import { projectEntries, readProject } from './io/projectArchive.js';
+import { fileGroups } from './io/fileGroups.js';
+import { modelRevision } from './model/revision.js';
+import { metricsData } from './model/metrics.js';
+import { MetricsClient } from './worker/metricsClient.js';
 import { Autosave } from './storage/autosave.js';
 import { confirmDialog, noticeDialog, closeModals } from './ui/modal.js';
 import { showToast } from './ui/toast.js';
@@ -36,12 +41,14 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
 // of this tab's project (open, autosave, save, close, hand over). A tab has at most one;
 // other tabs have others.
 export class App {
-  // menubar: <nav> element; workspace: the element the editor and landing page fill
+  // menubar: <nav> element; workspace: the element the editor and landing page fill;
+  // main: its parent, where the sidebar goes to the left of it
   // settings: the user's configuration; store: ProjectStore, or null without storage
   // locks: see storage/locks.js; channel: BroadcastChannel to the other tabs;
   // session: the tab's sessionStorage, or null
-  constructor({ menubar, workspace, settings, store, locks, channel, session }) {
+  constructor({ menubar, main, workspace, settings, store, locks, channel, session }) {
     this.menubar = menubar;
+    this.main = main;
     this.workspace = workspace;
     this.settings = settings;
     this.store = store;
@@ -61,12 +68,15 @@ export class App {
       }
     });
     this.editor = null;
+    this.sidebar = null; // beside the editor
+    this.metrics = null; // of the open model
     this.landing = null;
     this.dirty = false; // the model changed since it was opened or saved
     this.sourceUrl = null; // where the open model was loaded from, while it is still exactly that
     createMenuBar(menubar, [
       { label: t('menu.file'), entries: () => fileMenu(this) },
-      { label: t('menu.view'), entries: () => viewEntries(this.editor) }
+      { label: t('menu.view'), entries: () => viewEntries(this.editor) },
+      { label: t('menu.analysis'), entries: () => analysisMenu(this) }
     ]);
     window.addEventListener('beforeunload', e => { if (this.unsaved) e.preventDefault(); });
     channel.addEventListener('message', ({ data }) => this.onMessage(data));
@@ -127,6 +137,13 @@ export class App {
       id, holder, name: editor.name, model: editor.model.toJSON(), view: editor.persistentView(),
       sourceUrl, dirty, updatedAt: Date.now()
     };
+  }
+
+  // The open model's name in the menu bar; empty without one
+  showName() {
+    const name = this.editor ? this.editor.model.meta.name ?? this.editor.name : '';
+    const label = this.menubar.querySelector('.fme-menubar-model');
+    label.textContent = label.title = name;
   }
 
   showLanding(error = '') {
@@ -283,8 +300,13 @@ export class App {
     this.release = null;
     this.projectId = null;
     this.session?.removeItem(TAB_KEY);
+    this.metrics?.destroy();
+    this.metrics = null;
     this.editor?.destroy();
     this.editor = null;
+    this.sidebar?.destroy();
+    this.sidebar = null;
+    this.showName();
     this.dirty = false;
   }
 
@@ -326,18 +348,99 @@ export class App {
     this.menubar.classList.remove('fme-menubar-bare');
     this.dirty = dirty;
     this.sourceUrl = sourceUrl;
+    // Before the editor, which sizes its diagram to what is left of the workspace
+    this.sidebar = new Sidebar(this.main, {
+      onOpenFile: entry => this.downloadFile(entry),
+      initial: this.settings.get('sidebar') ?? {},
+      onSettings: settings => this.settings.set('sidebar', settings)
+    });
     this.editor = createEditor(this.workspace, data, {
       name,
       view,
       settings: this.settings,
+      leftInset: () => this.sidebar.coveredWidth,
       onViewChange: () => this.autosave?.schedule(VIEW_SAVE_DELAY)
     });
+    this.computeFacts();
     this.editor.model.on('change', () => {
       this.dirty = true;
       this.sourceUrl = null; // the file no longer is the model
       this.autosave?.schedule();
+      this.showName();
+      this.showFacts(); // name and meta information; new metrics follow from the worker
+      this.listFiles(); // stored results may be stale now
     });
+    this.showName();
+    this.listFiles();
     document.title = t('app.titleWithModel', { name, title: t('app.title') });
+  }
+
+  // Computes the fact label from scratch, in a new worker: when a model is opened, and
+  // Analysis > (Re)compute Fact Label. The tab is greyed out until it is there.
+  computeFacts() {
+    this.metrics?.destroy();
+    this.sidebar.resetFacts();
+    let announced = false;
+    this.metrics = new MetricsClient(this.editor.model, {
+      onResult: () => {
+        this.showFacts();
+        if (!announced) {
+          const label = t('facts.title');
+          showToast(t('toast.factsReady', { label }), { type: 'info', link: { text: label, onClick: () => this.sidebar?.openFacts() } });
+        }
+        announced = true;
+      },
+      onError: message => showToast(t('toast.factsFailed', { message }), { type: 'error' })
+    });
+  }
+
+  // What the fact label shows
+  factLabel(metrics) {
+    const { model, name } = this.editor;
+    return { name: model.meta.name ?? name, meta: model.meta, metrics };
+  }
+
+  // Once the first metrics are there
+  showFacts() {
+    const { metrics } = this.metrics;
+    if (metrics) this.sidebar.setFacts(this.factLabel(metrics));
+  }
+
+  // Fills the sidebar's file list
+  async listFiles() {
+    const { editor, projectId, store } = this;
+    try {
+      const files = projectId ? await store.files(projectId) : [];
+      if (editor !== this.editor) return; // another project by now
+      // The revision tells stale files; hashing the model for none would be wasted
+      const revision = files.length ? modelRevision(editor.model.toJSON()) : null;
+      this.sidebar.setFiles(fileGroups({ name: editor.name, files, revision }));
+    } catch (error) {
+      console.error(error);
+    }
+  }
+
+  // A click on a file of the sidebar: saves the model in that format, the fact label or the
+  // stored file
+  async downloadFile({ name, format, factLabel, file }) {
+    if (format) return this.save(format, this.editor.model.meta);
+    try {
+      let saved;
+      if (factLabel) {
+        const { editor } = this;
+        const latest = await this.metrics.get();
+        if (editor !== this.editor) return;
+        const { name: title, meta, metrics } = this.factLabel(latest);
+        const text = JSON.stringify({ ...meta, name: title, metrics: metricsData(metrics) }, null, 2) + '\n';
+        saved = await saveFile(new Blob([text], { type: 'application/json' }), name, { description: 'JSON', extension: 'json' });
+      } else {
+        const filename = baseName(name) + (name.match(/\.[^./]*$/)?.[0] ?? '');
+        saved = await saveFile(new Blob([file.data]), filename);
+      }
+      if (saved) showToast(t('toast.saved', { filename: saved }));
+    } catch (error) {
+      showToast(t('toast.saveFailed', { message: error.message }), { type: 'error' });
+    }
   }
 
   showImported = ({ data, name, url }) => this.load(data, documentName(name, data), { sourceUrl: new URL(url, location.href).href });

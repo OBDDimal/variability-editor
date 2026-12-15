@@ -2,7 +2,7 @@ import { FORMATS } from '../io/formats.js';
 import { exportEntries } from './menus.js';
 import { t } from '../i18n/i18n.js';
 
-// Contents of the File menu. They read the app and call its commands; evaluated when the menu opens.
+// Contents of the File and Analysis menus. They read the app and call its commands; evaluated when the menu opens.
 
 export function fileMenu(app) {
   const hasModel = !!app.editor;
@@ -19,4 +19,8 @@ export function fileMenu(app) {
     { separator: true },
     { label: t('menu.close'), disabled: !hasModel, action: () => app.closeModel() }
   ];
+}
+
+export function analysisMenu(app) {
+  return [{ label: t('menu.computeFacts'), disabled: !app.editor, action: () => app.computeFacts() }];
 }

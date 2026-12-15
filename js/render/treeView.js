@@ -13,6 +13,9 @@ const ANIMATION_MAX_NODES = 800;
 const SIBLING_DISTANCE = 25;
 const LEVEL_DISTANCE = 100;
 
+const MIN_ZOOM = 0.5; // labels stay readable
+const MAX_ZOOM = 2;
+
 // Draws a view tree (see viewTree.js) as SVG and owns zoom and pan.
 // The SVG is created once. Every render() joins the visible nodes to the existing
 // elements by path: new ones are added, gone ones removed, and elements whose
@@ -24,9 +27,11 @@ const LEVEL_DISTANCE = 100;
 //   onNodeContextMenu(event, viewNode)
 //   onCanvasContextMenu(event)
 //   onCanvasClick()                   click on the background (not after a drag)
+//   leftInset(): how much of the left edge is covered (the sidebar); views are centred beside it
 export class TreeView {
-  constructor(container, { handlers = {} } = {}) {
+  constructor(container, { handlers = {}, leftInset = () => 0 } = {}) {
     this.handlers = handlers;
+    this.leftInset = leftInset;
     this.transform = d3.zoomIdentity;
     this.needsInitialView = true;
     this.viewRoot = null;
@@ -85,16 +90,19 @@ export class TreeView {
     this.needsInitialView = true;
   }
 
-  // Pans and zooms so that the whole diagram is in view (never enlarging beyond 1:1).
+  // Pans and zooms so that the whole diagram is in view (never enlarging beyond 1:1). One too
+  // big for that at the minimum zoom is shown from its root.
   // `bottomInset`: height covered by overlays at the bottom of the container
   fitToView({ bottomInset = 0 } = {}) {
     const { left, right, top, bottom } = this.bounds;
     const margin = 40;
-    const width = this.size.width;
+    const inset = this.leftInset();
+    const width = this.size.width - inset;
     const height = this.size.height - bottomInset;
-    const k = Math.min(1, (width - 2 * margin) / (right - left), (height - 2 * margin) / (bottom - top));
+    const k = Math.max(MIN_ZOOM, Math.min(1, (width - 2 * margin) / (right - left), (height - 2 * margin) / (bottom - top)));
+    const centre = k * (right - left) > width - 2 * margin ? this.rootX : (left + right) / 2;
     this.setTransform(d3.zoomIdentity
-      .translate(width / 2 - k * (left + right) / 2, margin - k * top)
+      .translate(inset + width / 2 - k * centre, margin - k * top)
       .scale(k));
   }
 
@@ -130,6 +138,7 @@ export class TreeView {
     computeLayout(root, { levelDistance: LEVEL_DISTANCE, siblingDistance: SIBLING_DISTANCE, measureText: this.measureText, scaleOf });
 
     const nodes = root.descendants();
+    this.rootX = root.x;
     this.bounds = {
       left: Math.min(...nodes.map(d => d.x - d.width * d.scale / 2)),
       right: Math.max(...nodes.map(d => d.x + d.width * d.scale / 2)),
@@ -150,7 +159,7 @@ export class TreeView {
     this.applyHighlights();
 
     if (this.needsInitialView) {
-      this.svg.call(this.zoom.transform, d3.zoomIdentity.translate(width / 2, height * 0.1 + RECT_HEIGHT / 2));
+      this.svg.call(this.zoom.transform, d3.zoomIdentity.translate((width + this.leftInset()) / 2, height * 0.1 + RECT_HEIGHT / 2));
       this.needsInitialView = false;
     }
   }
@@ -158,10 +167,11 @@ export class TreeView {
   setupZoom() {
     const { svg, content } = this;
     const zoom = d3.zoom()
-      .scaleExtent([0.5, 2])
-      // Wheel zooms; dragging with the left button pans, also when it starts on a node.
-      // (d3-zoom swallows the click that ends a drag.)
-      .filter(event => event.type === 'wheel' || (event.type === 'mousedown' && event.button === 0))
+      .scaleExtent([MIN_ZOOM, MAX_ZOOM])
+      // Wheel zooms; dragging the canvas with the left button pans. A press on a node, an
+      // indicator or a badge does not, so that a click with a shaky hand stays a click.
+      .filter(event => event.type === 'wheel' || (event.type === 'mousedown' && event.button === 0
+        && !event.target.closest('g.fme-node, g.fme-indicator-node, .fme-badge')))
       .on('start', () => svg.classed('fme-grabbed', true).classed('fme-grabbable', false))
       .on('zoom', event => {
         content.attr('transform', event.transform);
@@ -397,9 +407,10 @@ export class TreeView {
     const top = Math.min(...boxes.map(topOf));
     const bottom = Math.max(...boxes.map(bottomOf));
     const { k } = this.transform;
-    const view = { width: this.size.width, height: this.size.height - bottomInset };
+    const inset = this.leftInset();
+    const view = { width: this.size.width - inset, height: this.size.height - bottomInset };
     const margin = 40;
-    const inView = this.transform.applyX(left) >= margin && this.transform.applyX(right) <= view.width - margin
+    const inView = this.transform.applyX(left) >= inset + margin && this.transform.applyX(right) <= this.size.width - margin
       && this.transform.applyY(top) >= margin && this.transform.applyY(bottom) <= view.height - margin;
     const origin = this.svgNode.getBoundingClientRect();
     const covering = t => avoid.find(r => (
@@ -408,7 +419,7 @@ export class TreeView {
     ));
     if (inView && !covering(this.transform)) return;
     let target = d3.zoomIdentity
-      .translate(view.width / 2 - k * (left + right) / 2, view.height / 2 - k * (top + bottom) / 2)
+      .translate(inset + view.width / 2 - k * (left + right) / 2, view.height / 2 - k * (top + bottom) / 2)
       .scale(k);
     const cover = covering(target);
     if (cover) target = d3.zoomIdentity.translate(target.x + cover.right + margin - (origin.left + target.applyX(left)), target.y).scale(k);

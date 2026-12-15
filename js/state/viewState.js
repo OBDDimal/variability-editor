@@ -66,7 +66,8 @@ export class ViewState {
 
   // Hides `indices` among the children of `parentPath`. Adjacent or overlapping
   // groups are merged, so every group is one contiguous run with one indicator.
-  hideSiblings(parentPath, indices) {
+  // Hiding the last of the `childCount` children collapses the parent instead.
+  hideSiblings(parentPath, indices, childCount) {
     const merged = new Set(indices);
     const rest = [];
     this.hiddenGroups(parentPath).forEach(group => {
@@ -74,7 +75,26 @@ export class ViewState {
       else rest.push(group);
     });
     rest.push([...merged].sort((a, b) => a - b));
+    if (rest.flat().length === childCount) {
+      this.hidden.delete(parentPath);
+      this.collapsed.add(parentPath);
+      return;
+    }
     this.hidden.set(parentPath, rest.sort((a, b) => a[0] - b[0]));
+  }
+
+  // Folds the whole subtree of each of the children `indices` of `parentPath`, so that a
+  // hidden feature does not come back opened when its parent shows all children again
+  foldChildren(root, parentPath, indices) {
+    const fold = (node, path) => {
+      this.hidden.delete(path);
+      this.elided.delete(path);
+      if (!node.children?.length) return;
+      this.collapsed.add(path);
+      node.children.forEach(child => fold(child, childPath(path, child.name)));
+    };
+    const { children } = getNodeByPath(root, parentPath);
+    for (const i of indices) fold(children[i], childPath(parentPath, children[i].name));
   }
 
   unhideGroup(parentPath, groupIdx) {
@@ -174,6 +194,26 @@ export class ViewState {
     snapshot.elided = snapshot.elided.filter(p => p !== childPath(path, childName));
   }
 
+  // Folds away the levels between the root and the node at `path`: they are elided (dots),
+  // which hides their other children. The root's other children stay as they are.
+  collapseAbove(root, path) {
+    const { ancestors } = planAncestors(root, [path]);
+    for (const [ancestor, { kids, others }] of ancestors) {
+      this.collapsed.delete(ancestor);
+      if (ancestor === ROOT_PATH) {
+        for (const idx of kids) {
+          const groupIdx = this.hiddenGroups(ancestor).findIndex(group => group.includes(idx));
+          if (groupIdx >= 0) this.unhideGroup(ancestor, groupIdx);
+        }
+      } else {
+        this.elided.add(ancestor);
+        this.setHidden(ancestor, others);
+        this.foldChildren(root, ancestor, others);
+      }
+    }
+    this.elided.delete(path);
+  }
+
   // Makes all the given features visible while unfolding as little as possible.
   // Ancestors that are not shown yet and only lead to one feature are elided (dots)
   // instead of being expanded; everything already visible stays as it is.
@@ -205,6 +245,7 @@ export class ViewState {
     for (const [path, { kids, others, leadsToTarget }] of ancestors) {
       if (path !== ROOT_PATH && !targets.has(path) && !leadsToTarget && kids.size === 1) this.elided.add(path);
       this.setHidden(path, others);
+      this.foldChildren(root, path, others);
     }
     for (const path of targets) {
       if (!ancestors.has(path) && getNodeByPath(root, path)?.children?.length) this.collapsed.add(path);

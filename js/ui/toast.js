@@ -1,5 +1,6 @@
 import { t } from '../i18n/i18n.js';
 const DURATION = { success: 4000, info: 4000, error: 7000 };
+const ACTION_DURATION = 8000; // time to reach a toast with a link
 const MAX_VISIBLE = 4;
 const LEAVE_MS = 200;
 
@@ -15,7 +16,9 @@ function getRegion() {
 }
 
 // type: 'success' | 'info' | 'error'. Pausing on hover keeps long messages readable.
-export function showToast(message, { type = 'success' } = {}) {
+// With `link` = { text, onClick } that part of the message can be clicked, which does that
+// and dismisses the toast.
+export function showToast(message, { type = 'success', link } = {}) {
   const container = getRegion();
   while (container.children.length >= MAX_VISIBLE) container.firstChild.remove();
 
@@ -26,6 +29,15 @@ export function showToast(message, { type = 'success' } = {}) {
   const text = document.createElement('span');
   text.className = 'fme-toast-text';
   text.textContent = message;
+  let button = null;
+  const at = link ? message.indexOf(link.text) : -1;
+  if (at >= 0) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'fme-toast-link';
+    button.textContent = link.text;
+    text.replaceChildren(message.slice(0, at), button, message.slice(at + link.text.length));
+  }
 
   const close = document.createElement('button');
   close.className = 'fme-toast-close';
@@ -47,7 +59,11 @@ export function showToast(message, { type = 'success' } = {}) {
     timer = setTimeout(dismiss, ms);
   };
   close.addEventListener('click', dismiss);
+  button?.addEventListener('click', () => {
+    dismiss();
+    link.onClick();
+  });
   toast.addEventListener('mouseenter', () => clearTimeout(timer));
   toast.addEventListener('mouseleave', () => arm(1500));
-  arm(DURATION[type]);
+  arm(button ? ACTION_DURATION : DURATION[type]);
 }

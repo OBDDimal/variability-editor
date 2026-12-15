@@ -1,5 +1,7 @@
 import searchHtml from './featureSearch.html?raw';
 import { fromHtml } from './template.js';
+import { createSearchBar, menuOption } from './searchBar.js';
+import { t } from '../i18n/i18n.js';
 import { searchFeatures, matchRanges } from '../model/search.js';
 
 // Search box at the bottom left of the container, above the constraints panel. Matches
@@ -14,38 +16,28 @@ export class FeatureSearch {
     this.element = document.createElement('div');
     this.element.className = 'fme-search';
     this.element.append(fromHtml(searchHtml));
-    this.input = this.element.querySelector('.fme-search-input');
     this.list = this.element.querySelector('.fme-search-results');
+    this.abort = new AbortController();
+    const abstract = menuOption({ text: t('search.includeAbstract'), checked: includeAbstract });
+    this.abstractBox = abstract.input;
+    this.bar = createSearchBar({
+      placeholder: t('search.placeholder'),
+      label: t('search.label'),
+      options: [abstract.element],
+      menuAbove: true,
+      signal: this.abort.signal
+    });
+    this.bar.setFiltering(!includeAbstract);
+    this.input = this.bar.input;
+    this.element.append(this.bar.element);
     container.appendChild(this.element);
 
-    this.abstractBox = this.element.querySelector('input[name="abstract"]');
-    this.clearButton = this.element.querySelector('.fme-search-clear');
-    this.filterButton = this.element.querySelector('.fme-search-filter');
-    this.filterMenu = this.element.querySelector('.fme-search-filter-menu');
-    this.abstractBox.checked = includeAbstract;
-    this.filterButton.classList.toggle('fme-active', !includeAbstract);
-    this.abort = new AbortController();
     this.input.addEventListener('input', () => this.update());
     this.abstractBox.addEventListener('change', () => {
-      this.filterButton.classList.toggle('fme-active', !this.abstractBox.checked);
+      this.bar.setFiltering(!this.abstractBox.checked);
       onIncludeAbstract?.(this.abstractBox.checked);
       this.update();
     });
-    this.clearButton.addEventListener('click', () => {
-      this.clear();
-      this.input.focus();
-    });
-    this.filterButton.addEventListener('click', () => this.toggleFilterMenu());
-    this.filterMenu.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        this.toggleFilterMenu(false);
-        this.filterButton.focus();
-        e.stopPropagation();
-      }
-    });
-    document.addEventListener('mousedown', e => {
-      if (!this.filterMenu.hidden && !e.target.closest('.fme-search-filter-menu, .fme-search-filter')) this.toggleFilterMenu(false);
-    }, { signal: this.abort.signal });
     this.input.addEventListener('keydown', e => this.onKey(e));
     this.list.addEventListener('click', e => {
       const item = e.target.closest('li');
@@ -53,11 +45,6 @@ export class FeatureSearch {
     });
     this.matches = [];
     this.active = -1; // index of the match chosen by keyboard or click
-  }
-
-  toggleFilterMenu(open = this.filterMenu.hidden) {
-    this.filterMenu.hidden = !open;
-    this.filterButton.setAttribute('aria-expanded', String(open));
   }
 
   focus() {
@@ -107,14 +94,12 @@ export class FeatureSearch {
       return item;
     }));
     this.active = -1;
-    this.clearButton.hidden = !this.input.value;
     this.list.hidden = !this.matches.length;
     this.handlers.onMatches(this.matches);
   }
 
   clear() {
-    this.input.value = '';
-    this.update();
+    this.bar.clear();
   }
 
   destroy() {
